@@ -1,5 +1,6 @@
 import streamlit as st
-from datetime import date, timedelta, datetime
+from datetime import date, timedelta, datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import urllib.parse
 import requests
@@ -101,6 +102,22 @@ HOMESTAY_PHONE = st.secrets.get("homestay_phone", "")
 BULAN_NAMA = ["Januari", "Februari", "Mac", "April", "Mei", "Jun",
               "Julai", "Ogos", "September", "Oktober", "November", "Disember"]
 STATUS_BATAL = ("Ditolak", "Dibatalkan")
+ZON_MY = ZoneInfo("Asia/Kuala_Lumpur")
+
+def hari_ini():
+    return datetime.now(ZON_MY).date()
+
+def masa_tempahan(b):
+    raw = b.get("created_at")
+    if not raw:
+        return "-"
+    try:
+        dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(ZON_MY).strftime("%d/%m/%Y jam %I:%M %p")
+    except Exception:
+        return "-"
 
 SUPABASE_URL = st.secrets.get("supabase_url", "").rstrip("/")
 SUPABASE_KEY = st.secrets.get("supabase_service_key", "")
@@ -289,9 +306,9 @@ def papar_gambar(unit, info):
                     st.image(str(g), use_container_width=True)
 
 def papar_kalendar(unit, senarai_booking, key_prefix):
-    hari_ini = date.today()
+    hari_semasa = hari_ini()
     pilihan_bulan = []
-    tahun, bulan = hari_ini.year, hari_ini.month
+    tahun, bulan = hari_semasa.year, hari_semasa.month
     for _ in range(12):
         pilihan_bulan.append((tahun, bulan))
         bulan += 1
@@ -324,13 +341,13 @@ def papar_kalendar(unit, senarai_booking, key_prefix):
             if d.month != bulan_pilih:
                 html.append("<td></td>")
             else:
-                if d < hari_ini:
+                if d < hari_semasa:
                     kelas = "lepas"
                 elif d in tarikh_booked:
                     kelas = "booked"
                 else:
                     kelas = "kosong"
-                if d == hari_ini:
+                if d == hari_semasa:
                     kelas += " hari-ini"
                 html.append(f'<td class="{kelas}">{d.day}</td>')
         html.append("</tr>")
@@ -343,6 +360,7 @@ def teks_salinan(b):
         "SALINAN TEMPAHAN TAMU HOMESTAY BALIK PULAU\n"
         "----------------------------------------\n"
         f'Kod booking: {b["kod"]}\n'
+        f'Tempahan dibuat: {masa_tempahan(b)}\n'
         f'Nama: {b["nama"]}\n'
         f'No WhatsApp: {b["telefon"]}\n'
         f'Unit: {b["unit"]}\n'
@@ -390,7 +408,7 @@ with tab_tempah:
         st.warning("Kalender tidak dapat dimuatkan buat masa ini.")
 
     col1, col2 = st.columns(2)
-    checkin = col1.date_input("Check-in", min_value=date.today())
+    checkin = col1.date_input("Check-in", min_value=hari_ini())
     checkout = col2.date_input("Check-out", min_value=checkin + timedelta(days=1), value=checkin + timedelta(days=1))
 
     malam = (checkout - checkin).days
@@ -505,6 +523,7 @@ with tab_tempah:
         <div class="receipt-card">
           <h3>🧾 Salinan Tempahan Anda</h3>
           <p><b>Kod booking:</b> {b["kod"]}<br>
+          <b>Tempahan dibuat:</b> {masa_tempahan(b)}<br>
           <b>Nama:</b> {b["nama"]}<br>
           <b>Unit:</b> {b["unit"]}<br>
           <b>Check-in:</b> {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM<br>
@@ -550,6 +569,7 @@ with tab_status:
     if b:
         st.success("Tempahan dijumpai.")
         st.write(f'Kod booking: **{b["kod"]}**')
+        st.write(f'Tempahan dibuat: **{masa_tempahan(b)}**')
         st.write(f'Unit: **{b["unit"]}**')
         st.write(f'Nama: **{b["nama"]}**')
         st.write(f'Check-in: **{b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM**')
@@ -641,10 +661,10 @@ with tab_admin:
             papar_kalendar(unit_nama, bookings, f"admin{idx}")
 
         st.subheader("📊 Report Bulanan")
-        tahun_ini = date.today().year
+        tahun_ini = hari_ini().year
         rc1, rc2 = st.columns(2)
         bulan_pilih = rc1.selectbox("Bulan", list(range(1, 13)),
-                                    index=date.today().month - 1,
+                                    index=hari_ini().month - 1,
                                     format_func=lambda x: BULAN_NAMA[x - 1],
                                     key="report_bulan")
         tahun_pilih = rc2.selectbox("Tahun", list(range(tahun_ini - 1, tahun_ini + 3)),
@@ -679,12 +699,12 @@ with tab_admin:
             output = io.StringIO()
             writer = csv.writer(output)
             writer.writerow(["Kod", "Nama", "Telefon", "Unit", "Check-in", "Check-out",
-                             "Malam", "Total", "Deposit", "Baki", "Jenis", "Status"])
+                             "Malam", "Total", "Deposit", "Baki", "Jenis", "Status", "Tempahan Dibuat"])
             for b in report:
                 writer.writerow([b["kod"], b["nama"], b["telefon"], b["unit"],
                                  b["checkin"].isoformat(), b["checkout"].isoformat(),
                                  b["malam"], b["jumlah"], b["deposit"], b["baki"],
-                                 b["jenis"], b["status"]])
+                                 b["jenis"], b["status"], masa_tempahan(b)])
             st.download_button(
                 "⬇️ Download Report CSV",
                 data=output.getvalue(),
@@ -702,6 +722,7 @@ with tab_admin:
             st.divider()
             st.write(f'### {b["kod"]} | {b["unit"]}')
             st.write(f'Status: **{b["status"]}**')
+            st.write(f'Tempahan dibuat: **{masa_tempahan(b)}**')
             st.write(f'Nama: **{b["nama"]}**')
             st.write(f'No Tel: **{b["telefon"]}**')
             st.write(f'Bilangan tetamu: **{b["tetamu"]} orang**')
@@ -740,7 +761,7 @@ with tab_admin:
 
             status_b = b["status"]
             dah_batal = status_b in STATUS_BATAL
-            tarikh_lepas = b["checkout"] <= date.today()
+            tarikh_lepas = b["checkout"] <= hari_ini()
             col1, col2 = st.columns(2)
 
             if status_b == "Menunggu Semakan" and b["jenis"] != "Bayaran Penuh":
