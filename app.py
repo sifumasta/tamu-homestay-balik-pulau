@@ -5,6 +5,37 @@ import urllib.parse
 
 st.set_page_config(page_title="Tamu Homestay Balik Pulau", layout="centered")
 
+st.markdown("""
+<style>
+.stApp { background-color: #FAF6EE; }
+.block-container { padding-top: 1.2rem; max-width: 760px; }
+h1, h2, h3 { color: #14532D !important; }
+img { border-radius: 16px; box-shadow: 0 4px 18px rgba(0,0,0,0.15); }
+.hero {
+    background: linear-gradient(135deg, #14532D, #1E7A46);
+    color: white; padding: 28px 22px; border-radius: 20px;
+    text-align: center; margin-bottom: 18px;
+    box-shadow: 0 6px 20px rgba(20,83,45,0.30);
+}
+.hero h1 { color: white !important; margin: 0; font-size: 2rem; }
+.hero p { margin: 6px 0 0 0; color: #FDE68A; font-size: 1rem; }
+.wa-btn {
+    display: block; text-align: center; background: #25D366; color: white !important;
+    padding: 12px; border-radius: 12px; font-weight: 700; text-decoration: none;
+}
+.wa-btn:hover { background: #1EBE5B; }
+div[data-testid="stMetric"] {
+    background: white; border: 1px solid #E7DFC9; border-radius: 14px;
+    padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+}
+div[data-testid="stMetricValue"] { color: #14532D; }
+.stButton button, .stFormSubmitButton button {
+    background: #14532D; color: white; border-radius: 12px; border: none; font-weight: 700;
+}
+.stButton button:hover, .stFormSubmitButton button:hover { background: #1E7A46; color: white; }
+</style>
+""", unsafe_allow_html=True)
+
 UNITS = {
     "Tamu Homestay Balik Pulau 1": {
         "bilik": "1 Bilik", "maks": 8, "harga": 180,
@@ -61,8 +92,13 @@ def papar_gambar(unit, info):
                 for g in gambar[1:]:
                     st.image(str(g), use_container_width=True)
 
-st.title("Tamu Homestay Balik Pulau")
-st.caption("Balik Pulau, Pulau Pinang | Check-in 2:00 PM | Check-out 12:00 PM")
+st.markdown("""
+<div class="hero">
+  <h1>🏡 Tamu Homestay Balik Pulau</h1>
+  <p>Balik Pulau, Pulau Pinang</p>
+  <p>Check-in 2:00 PM &nbsp;•&nbsp; Check-out 12:00 PM</p>
+</div>
+""", unsafe_allow_html=True)
 st.write("Terima kasih sudi membuat tempahan. Sila lengkapkan tempahan Tuan/Puan di bawah.")
 
 tab_tempah, tab_status, tab_admin = st.tabs(["Tempah", "Semak Status", "Admin"])
@@ -70,7 +106,7 @@ tab_tempah, tab_status, tab_admin = st.tabs(["Tempah", "Semak Status", "Admin"])
 with tab_tempah:
     unit = st.selectbox("Pilih homestay", list(UNITS.keys()))
     info = UNITS[unit]
-    st.info(f'{info["bilik"]} | Maksimum {info["maks"]} orang | RM{info["harga"]} / malam | Harga sama 7 hari seminggu')
+    st.success(f'🛏️ {info["bilik"]} &nbsp;•&nbsp; 👥 Maksimum {info["maks"]} orang &nbsp;•&nbsp; 💰 RM{info["harga"]} / malam &nbsp;•&nbsp; Harga sama 7 hari seminggu')
 
     papar_gambar(unit, info)
 
@@ -88,9 +124,11 @@ with tab_tempah:
     st.write(f"Check-in: **{checkin.strftime('%d/%m/%Y')} jam 2:00 PM**")
     st.write(f"Check-out: **{checkout.strftime('%d/%m/%Y')} jam 12:00 PM**")
     st.write(f"Tempoh: **{malam} malam**")
-    st.write(f"Total: **RM{jumlah:,.0f}**")
-    st.write(f"Deposit 50%: **RM{deposit:,.0f}**")
-    st.write(f"Baki: **RM{baki:,.0f}**")
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Total", f"RM{jumlah:,.0f}")
+    m2.metric("Deposit 50%", f"RM{deposit:,.0f}")
+    m3.metric("Baki", f"RM{baki:,.0f}")
 
     st.subheader("Maklumat Pembayaran")
     st.write("Untuk locked tarikh, boleh bank in ke akaun berikut:")
@@ -108,15 +146,13 @@ with tab_tempah:
     )
     st.write("Sebarang pertanyaan, WhatsApp admin:")
     col_admin1, col_admin2 = st.columns(2)
-    col_admin1.link_button(
-        "WhatsApp Admin 1",
-        f"https://wa.me/{ADMIN_1_PHONE}?text=" + urllib.parse.quote(mesej_admin),
-        use_container_width=True,
+    col_admin1.markdown(
+        f'<a class="wa-btn" href="https://wa.me/{ADMIN_1_PHONE}?text={urllib.parse.quote(mesej_admin)}" target="_blank">💬 WhatsApp Admin 1</a>',
+        unsafe_allow_html=True,
     )
-    col_admin2.link_button(
-        "WhatsApp Admin 2",
-        f"https://wa.me/{ADMIN_2_PHONE}?text=" + urllib.parse.quote(mesej_admin),
-        use_container_width=True,
+    col_admin2.markdown(
+        f'<a class="wa-btn" href="https://wa.me/{ADMIN_2_PHONE}?text={urllib.parse.quote(mesej_admin)}" target="_blank">💬 WhatsApp Admin 2</a>',
+        unsafe_allow_html=True,
     )
 
     if tarikh_bertindih(unit, checkin, checkout):
