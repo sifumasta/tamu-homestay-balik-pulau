@@ -87,7 +87,7 @@ UNITS = {
 BANK_NAMA = "MBSB"
 BANK_AKAUN = "2005007000068226"
 BANK_PEMILIK = "NURFARAHLIANA SAAD"
-ADMIN_1_PHONE = "60133932462"
+ADMIN_1_PHONE = "60133932464"
 ADMIN_2_PHONE = "60195743799"
 BULAN_NAMA = ["Januari", "Februari", "Mac", "April", "Mei", "Jun",
               "Julai", "Ogos", "September", "Oktober", "November", "Disember"]
