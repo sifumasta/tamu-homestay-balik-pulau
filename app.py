@@ -88,13 +88,19 @@ UNITS = {
     },
 }
 
-BANK_NAMA = "MBSB"
-BANK_AKAUN = "2005007000068226"
-BANK_PEMILIK = "NURFARAHLIANA SAAD"
-ADMIN_1_PHONE = "60133932464"
-ADMIN_2_PHONE = "60195743799"
+BANK_NAMA = st.secrets.get("bank_nama", "")
+BANK_AKAUN = st.secrets.get("bank_akaun", "")
+BANK_PEMILIK = st.secrets.get("bank_pemilik", "")
+ADMIN_1_PHONE = st.secrets.get("admin_1_phone", "")
+ADMIN_2_PHONE = st.secrets.get("admin_2_phone", "")
+CONTACT_1_NAMA = st.secrets.get("contact_1_nama", "")
+CONTACT_1_PHONE = st.secrets.get("contact_1_phone", "")
+CONTACT_2_NAMA = st.secrets.get("contact_2_nama", "")
+CONTACT_2_PHONE = st.secrets.get("contact_2_phone", "")
+HOMESTAY_PHONE = st.secrets.get("homestay_phone", "")
 BULAN_NAMA = ["Januari", "Februari", "Mac", "April", "Mei", "Jun",
               "Julai", "Ogos", "September", "Oktober", "November", "Disember"]
+STATUS_BATAL = ("Ditolak", "Dibatalkan")
 
 SUPABASE_URL = st.secrets.get("supabase_url", "").rstrip("/")
 SUPABASE_KEY = st.secrets.get("supabase_service_key", "")
@@ -132,7 +138,7 @@ def tarikh_bertindih(unit, mula, tamat):
         params={
             "select": "id",
             "unit": f"eq.{unit}",
-            "status": "neq.Ditolak",
+            "status": "not.in.(Ditolak,Dibatalkan)",
             "checkin": f"lt.{tamat.isoformat()}",
             "checkout": f"gt.{mula.isoformat()}",
         },
@@ -158,7 +164,7 @@ def booking_unit(unit):
         params={
             "select": "checkin,checkout,status",
             "unit": f"eq.{unit}",
-            "status": "neq.Ditolak",
+            "status": "not.in.(Ditolak,Dibatalkan)",
         },
         timeout=20,
     )
@@ -302,7 +308,7 @@ def papar_kalendar(unit, senarai_booking, key_prefix):
 
     tarikh_booked = set()
     for b in senarai_booking:
-        if b.get("unit", unit) != unit or b.get("status") == "Ditolak":
+        if b.get("unit", unit) != unit or b.get("status") in STATUS_BATAL:
             continue
         d = b["checkin"]
         while d < b["checkout"]:
@@ -554,7 +560,13 @@ with tab_status:
         st.write(f'Jenis pembayaran: **{b["jenis"]}**')
         st.write(f'Status: **{b["status"]}**')
 
-        if b["status"] == "Menunggu Semakan":
+        if b["status"] in STATUS_BATAL:
+            st.error("Tempahan ini telah dibatalkan. Sila hubungi admin untuk maklumat lanjut.")
+            mesej = f'Assalamualaikum admin, saya {b["nama"]} ({b["kod"]}). Tempahan saya status Dibatalkan, mohon penjelasan. Terima kasih.'
+            c1, c2 = st.columns(2)
+            c1.markdown(f'<a class="wa-btn" href="https://wa.me/{ADMIN_1_PHONE}?text={urllib.parse.quote(mesej)}" target="_blank">💬 WhatsApp Admin 1</a>', unsafe_allow_html=True)
+            c2.markdown(f'<a class="wa-btn" href="https://wa.me/{ADMIN_2_PHONE}?text={urllib.parse.quote(mesej)}" target="_blank">💬 WhatsApp Admin 2</a>', unsafe_allow_html=True)
+        elif b["status"] == "Menunggu Semakan":
             st.info("Admin sedang menyemak resit deposit anda. Selepas deposit disahkan, ruangan upload bayaran penuh akan dibuka di sini.")
         elif b["status"] == "Deposit Disahkan":
             st.subheader("💳 Bayaran Penuh Baki")
@@ -603,7 +615,7 @@ with tab_admin:
     if not st.session_state.admin:
         password = st.text_input("Password admin", type="password")
         if st.button("Login Admin"):
-            if password == st.secrets.get("admin_password", "admin123"):
+            if password and password == st.secrets.get("admin_password", ""):
                 st.session_state.admin = True
                 st.rerun()
             else:
@@ -637,11 +649,11 @@ with tab_admin:
         report = [b for b in bookings
                   if b["checkin"].month == bulan_pilih
                   and b["checkin"].year == tahun_pilih
-                  and b["status"] != "Ditolak"]
+                  and b["status"] not in STATUS_BATAL]
 
         total_jualan = sum(b["jumlah"] for b in report)
         total_malam = sum(b["malam"] for b in report)
-        deposit_kutip = sum(b["deposit"] if b["status"] == "Deposit Disahkan"
+        deposit_kutip = sum(b["deposit"] if b["status"] in ("Deposit Disahkan", "Menunggu Semakan Bayaran Penuh")
                             else b["jumlah"] if b["status"] == "Bayaran Penuh Disahkan"
                             else 0 for b in report)
         baki_belum = sum(b["baki"] for b in report if b["status"] == "Deposit Disahkan")
@@ -724,12 +736,15 @@ with tab_admin:
                     st.error("Resit bayaran penuh tidak dapat dibuka.")
 
             status_b = b["status"]
-            col1, col2, col3 = st.columns(3)
+            dah_batal = status_b in STATUS_BATAL
+            col1, col2 = st.columns(2)
 
             if status_b == "Menunggu Semakan":
                 if col1.button("Sahkan Deposit", key=f'deposit_{b["id"]}'):
                     update_status(b["id"], "Deposit Disahkan")
                     st.rerun()
+            elif dah_batal:
+                col1.button("Sahkan Deposit", key=f'deposit_batal_{b["id"]}', disabled=True)
             else:
                 col1.button("✅ Deposit Disahkan", key=f'deposit_done_{b["id"]}', disabled=True)
 
@@ -742,14 +757,15 @@ with tab_admin:
             else:
                 col2.button("Sahkan Bayaran Penuh", key=f'penuh_wait_{b["id"]}', disabled=True)
 
-            if status_b == "Ditolak":
-                col3.button("❌ Ditolak", key=f'tolak_done_{b["id"]}', disabled=True)
-            elif status_b == "Bayaran Penuh Disahkan":
-                col3.button("Tolak", key=f'tolak_wait_{b["id"]}', disabled=True)
+            if dah_batal:
+                st.button(f"❌ {status_b}", key=f'batal_done_{b["id"]}', disabled=True, use_container_width=True)
             else:
-                if col3.button("Tolak", key=f'tolak_{b["id"]}'):
-                    update_status(b["id"], "Ditolak")
-                    st.rerun()
+                with st.expander("❌ Batalkan Tempahan"):
+                    st.warning(f'Pasti mahu batalkan tempahan {b["kod"]} atas nama {b["nama"]}? Tarikh {b["checkin"].strftime("%d/%m/%Y")} hingga {b["checkout"].strftime("%d/%m/%Y")} akan dibuka semula.')
+                    pasti = st.checkbox("Saya pasti mahu batalkan tempahan ini", key=f'pasti_batal_{b["id"]}')
+                    if st.button("Ya, Batalkan Tempahan", key=f'batal_{b["id"]}', disabled=not pasti):
+                        update_status(b["id"], "Dibatalkan")
+                        st.rerun()
 
             if b["status"] == "Bayaran Penuh Disahkan":
                 unit_info = UNITS[b["unit"]]
@@ -767,9 +783,9 @@ with tab_admin:
                     f'Alamat : {alamat}\n\n'
                     f'No box kunci : {lock_code}\n\n'
                     'Untuk urusan kunci & penginapan di homestay boleh berurusan dengan :\n\n'
-                    'En. Saad : 0134882351\n'
-                    'Pn. Ani : 0134852351\n'
-                    'Homestay : 048660003\n\n'
+                    f'{CONTACT_1_NAMA} : {CONTACT_1_PHONE}\n'
+                    f'{CONTACT_2_NAMA} : {CONTACT_2_PHONE}\n'
+                    f'Homestay : {HOMESTAY_PHONE}\n\n'
                     'Saya hanya admin yang menguruskan tempahan untuk locked 🔐 tarikh. Harap maklum.\n\n'
                     'Syukran. 🥰'
                 )
