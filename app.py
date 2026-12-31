@@ -12,6 +12,7 @@ UNITS = {
         "lock_key": "lock_balik_pulau_1",
         "location_key": "location_balik_pulau_1",
         "alamat_key": "alamat_balik_pulau_1",
+        "landmark_key": "landmark_balik_pulau_1",
     },
     "Tamu Homestay Balik Pulau 2": {
         "bilik": "3 Bilik", "maks": 15, "harga": 280,
@@ -19,13 +20,15 @@ UNITS = {
         "lock_key": "lock_balik_pulau_2",
         "location_key": "location_balik_pulau_2",
         "alamat_key": "alamat_balik_pulau_2",
+        "landmark_key": "landmark_balik_pulau_2",
     },
 }
 
 BANK_NAMA = "MBSB"
 BANK_AKAUN = "2005007000068226"
 BANK_PEMILIK = "NURFARAHLIANA SAAD"
-ADMIN_PHONE = "60133932464"  # dummy, tukar kemudian
+ADMIN_1_PHONE = "60133932462"
+ADMIN_2_PHONE = "60195743799"
 
 if "bookings" not in st.session_state:
     st.session_state.bookings = []
@@ -96,7 +99,25 @@ with tab_tempah:
     st.write("Alamat, location & no box peti kunci akan diberikan selepas pembayaran penuh dibuat.")
     st.warning("Sebarang pembatalan setelah pembayaran, TIADA PEMULANGAN. Harap maklum.")
     st.write("Kami dahulukan LOCKED with payment.")
-    st.link_button("WhatsApp Admin", f"https://wa.me/{ADMIN_PHONE}?text=" + urllib.parse.quote("Assalamualaikum, saya nak tanya Tamu Homestay Balik Pulau."))
+
+    mesej_admin = (
+        f"Assalamualaikum, saya nak tanya {unit}.\n"
+        f"Check-in: {checkin.strftime('%d/%m/%Y')}\n"
+        f"Check-out: {checkout.strftime('%d/%m/%Y')}\n"
+        f"Total: RM{jumlah:,.0f}, Deposit 50%: RM{deposit:,.0f}"
+    )
+    st.write("Sebarang pertanyaan, WhatsApp admin:")
+    col_admin1, col_admin2 = st.columns(2)
+    col_admin1.link_button(
+        "WhatsApp Admin 1",
+        f"https://wa.me/{ADMIN_1_PHONE}?text=" + urllib.parse.quote(mesej_admin),
+        use_container_width=True,
+    )
+    col_admin2.link_button(
+        "WhatsApp Admin 2",
+        f"https://wa.me/{ADMIN_2_PHONE}?text=" + urllib.parse.quote(mesej_admin),
+        use_container_width=True,
+    )
 
     if tarikh_bertindih(unit, checkin, checkout):
         st.error("Maaf, tarikh ini sudah ditempah untuk unit tersebut. Sila pilih tarikh lain.")
@@ -217,15 +238,22 @@ with tab_admin:
                 lock_code = st.secrets.get(unit_info["lock_key"], "XXXX")
                 location = st.secrets.get(unit_info["location_key"], "[LINK LOCATION]")
                 alamat = st.secrets.get(unit_info["alamat_key"], "[ALAMAT]")
+                landmark = st.secrets.get(unit_info["landmark_key"], "")
                 mesej = (
-                    f'Assalamualaikum {b["nama"]}, terima kasih membuat tempahan {b["unit"]}.\n\n'
+                    f'Terima kasih atas pembayaran penuh bagi tempahan *{b["unit"]}*\n\n'
                     f'Kod booking: {b["kod"]}\n'
                     f'Check-in: {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM\n'
                     f'Check-out: {b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM\n\n'
-                    f'Alamat: {alamat}\n'
-                    f'Location: {location}\n'
-                    f'No box peti kunci: {lock_code}\n\n'
-                    "Terima kasih."
+                    f'Berikut adalah alamat, lokasi & No peti kunci 👇🏼 *{landmark}*\n\n'
+                    f'{location}\n\n'
+                    f'Alamat : {alamat}\n\n'
+                    f'No box kunci : {lock_code}\n\n'
+                    'Untuk urusan kunci & penginapan di homestay boleh berurusan dengan :\n\n'
+                    'En. Saad : 0134882351\n'
+                    'Pn. Ani : 0134852351\n'
+                    'Homestay : 048660003\n\n'
+                    'Saya hanya admin yang menguruskan tempahan untuk locked 🔐 tarikh. Harap maklum.\n\n'
+                    'Syukran. 🥰'
                 )
                 st.link_button("Hantar Alamat & Kod Kunci via WhatsApp",
                                f'https://wa.me/{b["telefon"]}?text=' + urllib.parse.quote(mesej))
