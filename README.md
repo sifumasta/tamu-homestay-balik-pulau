@@ -121,7 +121,7 @@ http://localhost:8501
 8. Masukkan secrets berikut:
 
 ```toml
-admin_password = "password-admin-sebenar"
+admin_password = "xxxx-xxxx-xxxx"
 lock_ibu_ayah_1 = "kod-lock-sebenar"
 lock_ibu_ayah_2 = "kod-lock-sebenar"
 ```
