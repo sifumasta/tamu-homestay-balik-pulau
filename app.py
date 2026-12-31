@@ -38,6 +38,10 @@ div[data-testid="stMetricValue"] { color: #14532D; }
     background: #14532D; color: white; border-radius: 12px; border: none; font-weight: 700;
 }
 .stButton button:hover, .stFormSubmitButton button:hover, .stDownloadButton button:hover { background: #1E7A46; color: white; }
+.stButton button:disabled {
+    background: #D1D5DB !important; color: #374151 !important;
+    opacity: 1 !important; cursor: not-allowed;
+}
 .pay-card {
     background: #FFF7D6; border: 3px solid #F59E0B; border-radius: 18px;
     padding: 22px 16px; text-align: center; margin: 12px 0;
@@ -719,16 +723,33 @@ with tab_admin:
                 except Exception:
                     st.error("Resit bayaran penuh tidak dapat dibuka.")
 
+            status_b = b["status"]
             col1, col2, col3 = st.columns(3)
-            if col1.button("Sahkan Deposit", key=f'deposit_{b["id"]}'):
-                update_status(b["id"], "Deposit Disahkan")
-                st.rerun()
-            if col2.button("Sahkan Bayaran Penuh", key=f'penuh_{b["id"]}'):
-                update_status(b["id"], "Bayaran Penuh Disahkan")
-                st.rerun()
-            if col3.button("Tolak", key=f'tolak_{b["id"]}'):
-                update_status(b["id"], "Ditolak")
-                st.rerun()
+
+            if status_b == "Menunggu Semakan":
+                if col1.button("Sahkan Deposit", key=f'deposit_{b["id"]}'):
+                    update_status(b["id"], "Deposit Disahkan")
+                    st.rerun()
+            else:
+                col1.button("✅ Deposit Disahkan", key=f'deposit_done_{b["id"]}', disabled=True)
+
+            if status_b in ("Menunggu Semakan", "Menunggu Semakan Bayaran Penuh"):
+                if col2.button("Sahkan Bayaran Penuh", key=f'penuh_{b["id"]}'):
+                    update_status(b["id"], "Bayaran Penuh Disahkan")
+                    st.rerun()
+            elif status_b == "Bayaran Penuh Disahkan":
+                col2.button("✅ Bayaran Penuh Disahkan", key=f'penuh_done_{b["id"]}', disabled=True)
+            else:
+                col2.button("Sahkan Bayaran Penuh", key=f'penuh_wait_{b["id"]}', disabled=True)
+
+            if status_b == "Ditolak":
+                col3.button("❌ Ditolak", key=f'tolak_done_{b["id"]}', disabled=True)
+            elif status_b == "Bayaran Penuh Disahkan":
+                col3.button("Tolak", key=f'tolak_wait_{b["id"]}', disabled=True)
+            else:
+                if col3.button("Tolak", key=f'tolak_{b["id"]}'):
+                    update_status(b["id"], "Ditolak")
+                    st.rerun()
 
             if b["status"] == "Bayaran Penuh Disahkan":
                 unit_info = UNITS[b["unit"]]
