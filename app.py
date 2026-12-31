@@ -99,6 +99,8 @@ if "admin" not in st.session_state:
     st.session_state.admin = False
 if "last_booking" not in st.session_state:
     st.session_state.last_booking = None
+if "status_booking" not in st.session_state:
+    st.session_state.status_booking = None
 
 def sb_headers(extra=None):
     h = {
@@ -237,6 +239,25 @@ def update_status(booking_id, status):
         timeout=20,
     )
     r.raise_for_status()
+
+def simpan_bukti2(booking, bukti):
+    nama_fail = "".join(c if c.isalnum() or c in "._-" else "_" for c in bukti.name)
+    bukti2_path = f'{booking["kod"]}/bayaran-penuh-{nama_fail}'
+    upload_resit(bukti2_path, bukti.getvalue(), bukti.type)
+    r = requests.patch(
+        f"{SUPABASE_URL}/rest/v1/bookings",
+        headers=sb_headers({"Prefer": "return=representation"}),
+        params={"id": f'eq.{booking["id"]}'},
+        json={
+            "bukti2_path": bukti2_path,
+            "bukti2_nama": bukti.name,
+            "bukti2_type": bukti.type,
+            "status": "Menunggu Semakan Bayaran Penuh",
+        },
+        timeout=20,
+    )
+    r.raise_for_status()
+    return normalise(r.json()[0])
 
 def bersih_telefon(telefon):
     nombor = "".join(filter(str.isdigit, telefon))
@@ -510,26 +531,68 @@ with tab_status:
     if st.button("Semak Status"):
         tel_bersih = bersih_telefon(tel_semak)
         try:
-            b = cari_booking(kod_semak.strip().upper(), tel_bersih)
+            st.session_state.status_booking = cari_booking(kod_semak.strip().upper(), tel_bersih)
         except Exception:
-            b = None
+            st.session_state.status_booking = None
             st.error("Tidak dapat semak buat masa ini. Sila cuba lagi.")
-        if b:
-            st.success("Tempahan dijumpai.")
-            st.write(f'Kod booking: **{b["kod"]}**')
-            st.write(f'Unit: **{b["unit"]}**')
-            st.write(f'Nama: **{b["nama"]}**')
-            st.write(f'Check-in: **{b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM**')
-            st.write(f'Check-out: **{b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM**')
-            st.write(f'Total: **RM{b["jumlah"]:,.0f}**')
-            st.write(f'Jenis pembayaran: **{b["jenis"]}**')
-            st.write(f'Status: **{b["status"]}**')
-            if b["status"] == "Deposit Disahkan":
-                st.info(f'Deposit telah disahkan. Baki RM{b["baki"]:,.0f} perlu dibayar selewat-lewatnya sehari sebelum check-in.')
-            elif b["status"] == "Bayaran Penuh Disahkan":
-                st.info("Bayaran penuh telah disahkan. Admin akan memberikan alamat, location dan no box peti kunci melalui WhatsApp.")
-        elif kod_semak.strip():
-            st.error("Kod booking atau nombor WhatsApp tidak dijumpai.")
+
+    b = st.session_state.status_booking
+    if b:
+        st.success("Tempahan dijumpai.")
+        st.write(f'Kod booking: **{b["kod"]}**')
+        st.write(f'Unit: **{b["unit"]}**')
+        st.write(f'Nama: **{b["nama"]}**')
+        st.write(f'Check-in: **{b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM**')
+        st.write(f'Check-out: **{b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM**')
+        st.write(f'Total: **RM{b["jumlah"]:,.0f}**')
+        st.write(f'Deposit 50%: **RM{b["deposit"]:,.0f}**')
+        st.write(f'Baki: **RM{b["baki"]:,.0f}**')
+        st.write(f'Jenis pembayaran: **{b["jenis"]}**')
+        st.write(f'Status: **{b["status"]}**')
+
+        if b["status"] == "Menunggu Semakan":
+            st.info("Admin sedang menyemak resit deposit anda. Selepas deposit disahkan, ruangan upload bayaran penuh akan dibuka di sini.")
+        elif b["status"] == "Deposit Disahkan":
+            st.subheader("💳 Bayaran Penuh Baki")
+            st.markdown(f"""
+            <div class="pay-card">
+              <div class="pay-bank">{BANK_NAMA}</div>
+              <div class="pay-akaun">{BANK_AKAUN}</div>
+              <div class="pay-nama">{BANK_PEMILIK}</div>
+              <div class="pay-note">Baki perlu dibayar: <b>RM{b["baki"]:,.0f}</b></div>
+            </div>
+            """, unsafe_allow_html=True)
+            st.caption("Tekan ikon copy di kotak bawah untuk copy nombor akaun:")
+            st.code(BANK_AKAUN, language=None)
+            with st.form("borang_bayaran_penuh"):
+                bukti2 = st.file_uploader("Upload resit bayaran penuh", type=["jpg", "jpeg", "png", "pdf"])
+                hantar2 = st.form_submit_button("Hantar Bukti Bayaran Penuh")
+            if hantar2:
+                if bukti2 is None:
+                    st.error("Sila upload resit bayaran penuh.")
+                else:
+                    try:
+                        with st.spinner("Sedang simpan resit..."):
+                            st.session_state.status_booking = simpan_bukti2(b, bukti2)
+                        st.rerun()
+                    except Exception as e:
+                        st.error("Resit gagal disimpan. Sila WhatsApp admin.")
+                        st.caption(str(e))
+        elif b["status"] == "Menunggu Semakan Bayaran Penuh":
+            st.info("Resit bayaran penuh telah diterima. Admin sedang menyemak.")
+            mesej = (
+                f'Assalamualaikum admin, saya {b["nama"]} ({b["kod"]}) '
+                f'baru upload resit bayaran penuh baki RM{b["baki"]:,.0f} '
+                f'untuk {b["unit"]}, check-in {b["checkin"].strftime("%d/%m/%Y")}. '
+                "Mohon semak. Terima kasih."
+            )
+            c1, c2 = st.columns(2)
+            c1.markdown(f'<a class="wa-btn" href="https://wa.me/{ADMIN_1_PHONE}?text={urllib.parse.quote(mesej)}" target="_blank">💬 Alert Admin 1</a>', unsafe_allow_html=True)
+            c2.markdown(f'<a class="wa-btn" href="https://wa.me/{ADMIN_2_PHONE}?text={urllib.parse.quote(mesej)}" target="_blank">💬 Alert Admin 2</a>', unsafe_allow_html=True)
+        elif b["status"] == "Bayaran Penuh Disahkan":
+            st.success("Bayaran penuh telah disahkan. Admin akan memberikan alamat, location dan no box peti kunci melalui WhatsApp.")
+    elif kod_semak.strip():
+        st.error("Kod booking atau nombor WhatsApp tidak dijumpai.")
 
 with tab_admin:
     st.subheader("Admin")
@@ -630,18 +693,31 @@ with tab_admin:
             st.write(f'Baki: **RM{b["baki"]:,.0f}**')
             st.write(f'Jenis pembayaran dipilih: **{b["jenis"]}**')
 
-            if b.get("bukti_path") and st.button("Lihat Resit", key=f'resit_{b["id"]}'):
+            rc1, rc2 = st.columns(2)
+            if b.get("bukti_path") and rc1.button("Lihat Resit Deposit", key=f'resit_{b["id"]}'):
                 try:
                     data_resit = download_resit(b["bukti_path"])
                     if (b.get("bukti_type") or "").startswith("image/"):
                         st.image(data_resit, caption=b.get("bukti_nama"), width=350)
                     else:
-                        st.download_button("Download Bukti PDF", data=data_resit,
+                        st.download_button("Download Resit Deposit PDF", data=data_resit,
                                            file_name=b.get("bukti_nama") or "resit.pdf",
                                            mime=b.get("bukti_type") or "application/pdf",
                                            key=f'pdf_{b["id"]}')
                 except Exception:
-                    st.error("Resit tidak dapat dibuka.")
+                    st.error("Resit deposit tidak dapat dibuka.")
+            if b.get("bukti2_path") and rc2.button("Lihat Resit Bayaran Penuh", key=f'resit2_{b["id"]}'):
+                try:
+                    data_resit2 = download_resit(b["bukti2_path"])
+                    if (b.get("bukti2_type") or "").startswith("image/"):
+                        st.image(data_resit2, caption=b.get("bukti2_nama"), width=350)
+                    else:
+                        st.download_button("Download Resit Bayaran Penuh PDF", data=data_resit2,
+                                           file_name=b.get("bukti2_nama") or "resit2.pdf",
+                                           mime=b.get("bukti2_type") or "application/pdf",
+                                           key=f'pdf2_{b["id"]}')
+                except Exception:
+                    st.error("Resit bayaran penuh tidak dapat dibuka.")
 
             col1, col2, col3 = st.columns(3)
             if col1.button("Sahkan Deposit", key=f'deposit_{b["id"]}'):
