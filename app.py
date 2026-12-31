@@ -29,10 +29,10 @@ div[data-testid="stMetric"] {
     padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);
 }
 div[data-testid="stMetricValue"] { color: #14532D; }
-.stButton button, .stFormSubmitButton button {
+.stButton button, .stFormSubmitButton button, .stDownloadButton button {
     background: #14532D; color: white; border-radius: 12px; border: none; font-weight: 700;
 }
-.stButton button:hover, .stFormSubmitButton button:hover { background: #1E7A46; color: white; }
+.stButton button:hover, .stFormSubmitButton button:hover, .stDownloadButton button:hover { background: #1E7A46; color: white; }
 .pay-card {
     background: #FFF7D6; border: 3px solid #F59E0B; border-radius: 18px;
     padding: 22px 16px; text-align: center; margin: 12px 0;
@@ -42,6 +42,11 @@ div[data-testid="stMetricValue"] { color: #14532D; }
 .pay-akaun { font-size: 2rem; font-weight: 900; color: #14532D; letter-spacing: 1px; margin: 8px 0; word-break: break-all; }
 .pay-nama { font-size: 1.15rem; font-weight: 700; color: #1F2937; }
 .pay-note { font-size: 0.9rem; color: #6B7280; margin-top: 8px; }
+.receipt-card {
+    background: white; border: 2px dashed #14532D; border-radius: 18px;
+    padding: 20px; margin: 14px 0; box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+}
+.receipt-card h3 { margin-top: 0; text-align: center; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -74,6 +79,8 @@ if "bookings" not in st.session_state:
     st.session_state.bookings = []
 if "admin" not in st.session_state:
     st.session_state.admin = False
+if "last_booking" not in st.session_state:
+    st.session_state.last_booking = None
 
 def tarikh_bertindih(unit, mula, tamat):
     for b in st.session_state.bookings:
@@ -100,6 +107,29 @@ def papar_gambar(unit, info):
             with st.expander("Lihat gambar lain"):
                 for g in gambar[1:]:
                     st.image(str(g), use_container_width=True)
+
+def teks_salinan(b):
+    return (
+        "SALINAN TEMPAHAN TAMU HOMESTAY BALIK PULAU\n"
+        "----------------------------------------\n"
+        f'Kod booking: {b["kod"]}\n'
+        f'Nama: {b["nama"]}\n'
+        f'No WhatsApp: {b["telefon"]}\n'
+        f'Unit: {b["unit"]}\n'
+        f'Bilangan tetamu: {b["tetamu"]} orang\n'
+        f'Check-in: {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM\n'
+        f'Check-out: {b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM\n'
+        f'Tempoh: {b["malam"]} malam\n'
+        f'Total: RM{b["jumlah"]:,.0f}\n'
+        f'Deposit 50%: RM{b["deposit"]:,.0f}\n'
+        f'Baki: RM{b["baki"]:,.0f}\n'
+        f'Jenis pembayaran: {b["jenis"]}\n'
+        f'Status: {b["status"]}\n'
+        "----------------------------------------\n"
+        "Alamat, location & no box peti kunci akan diberikan selepas pembayaran penuh dibuat.\n"
+        "Sebarang pembatalan setelah pembayaran, TIADA PEMULANGAN. Harap maklum.\n"
+        "Terima kasih."
+    )
 
 st.markdown("""
 <div class="hero">
@@ -173,7 +203,12 @@ with tab_tempah:
         unsafe_allow_html=True,
     )
 
-    if tarikh_bertindih(unit, checkin, checkout):
+    if tarikh_bertindih(unit, checkin, checkout) and not (
+        st.session_state.last_booking
+        and st.session_state.last_booking["unit"] == unit
+        and st.session_state.last_booking["checkin"] == checkin
+        and st.session_state.last_booking["checkout"] == checkout
+    ):
         st.error("Maaf, tarikh ini sudah ditempah untuk unit tersebut. Sila pilih tarikh lain.")
     else:
         st.subheader("Borang Tempahan")
@@ -198,7 +233,7 @@ with tab_tempah:
                 st.error("Sila tanda kotak persetujuan dahulu.")
             else:
                 kod = f"THBP-2027-{len(st.session_state.bookings) + 1:04d}"
-                st.session_state.bookings.append({
+                booking_baru = {
                     "kod": kod, "unit": unit, "nama": nama.strip(),
                     "telefon": telefon_bersih, "tetamu": int(tetamu),
                     "checkin": checkin, "checkout": checkout, "malam": malam,
@@ -206,10 +241,45 @@ with tab_tempah:
                     "jenis": jenis, "bukti_nama": bukti.name,
                     "bukti_bytes": bukti.getvalue(), "bukti_type": bukti.type,
                     "status": "Menunggu Semakan",
-                })
-                st.success("Tempahan diterima. Terima kasih.")
-                st.write(f"Kod booking anda: **{kod}**")
-                st.write("Admin akan menyemak resit pembayaran. Sila simpan kod booking ini untuk semak status.")
+                }
+                st.session_state.bookings.append(booking_baru)
+                st.session_state.last_booking = booking_baru
+
+    if st.session_state.last_booking:
+        b = st.session_state.last_booking
+        salinan = teks_salinan(b)
+        st.success("Tempahan diterima. Terima kasih.")
+        st.markdown(f"""
+        <div class="receipt-card">
+          <h3>🧾 Salinan Tempahan Anda</h3>
+          <p><b>Kod booking:</b> {b["kod"]}<br>
+          <b>Nama:</b> {b["nama"]}<br>
+          <b>Unit:</b> {b["unit"]}<br>
+          <b>Check-in:</b> {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM<br>
+          <b>Check-out:</b> {b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM<br>
+          <b>Total:</b> RM{b["jumlah"]:,.0f} &nbsp;•&nbsp; <b>Deposit:</b> RM{b["deposit"]:,.0f} &nbsp;•&nbsp; <b>Baki:</b> RM{b["baki"]:,.0f}<br>
+          <b>Status:</b> {b["status"]}</p>
+        </div>
+        """, unsafe_allow_html=True)
+        st.write("Sila hantar salinan ini kepada admin melalui WhatsApp untuk pengesahan, atau download untuk simpanan anda:")
+        mesej_salinan = "Assalamualaikum admin, saya baru buat tempahan.\n\n" + salinan
+        c1, c2 = st.columns(2)
+        c1.markdown(
+            f'<a class="wa-btn" href="https://wa.me/{ADMIN_1_PHONE}?text={urllib.parse.quote(mesej_salinan)}" target="_blank">💬 Hantar ke Admin 1</a>',
+            unsafe_allow_html=True,
+        )
+        c2.markdown(
+            f'<a class="wa-btn" href="https://wa.me/{ADMIN_2_PHONE}?text={urllib.parse.quote(mesej_salinan)}" target="_blank">💬 Hantar ke Admin 2</a>',
+            unsafe_allow_html=True,
+        )
+        st.download_button(
+            "⬇️ Download Salinan Booking",
+            data=salinan,
+            file_name=f'salinan-{b["kod"]}.txt',
+            mime="text/plain",
+            use_container_width=True,
+        )
+        st.caption("Admin akan menyemak resit pembayaran. Sila simpan kod booking ini untuk semak status.")
 
 with tab_status:
     st.subheader("Semak Status Tempahan")
