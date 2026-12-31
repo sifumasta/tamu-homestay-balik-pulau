@@ -33,6 +33,15 @@ div[data-testid="stMetricValue"] { color: #14532D; }
     background: #14532D; color: white; border-radius: 12px; border: none; font-weight: 700;
 }
 .stButton button:hover, .stFormSubmitButton button:hover { background: #1E7A46; color: white; }
+.pay-card {
+    background: #FFF7D6; border: 3px solid #F59E0B; border-radius: 18px;
+    padding: 22px 16px; text-align: center; margin: 12px 0;
+    box-shadow: 0 6px 18px rgba(245,158,11,0.25);
+}
+.pay-bank { font-size: 1.3rem; font-weight: 800; color: #92400E; letter-spacing: 2px; }
+.pay-akaun { font-size: 2rem; font-weight: 900; color: #14532D; letter-spacing: 1px; margin: 8px 0; word-break: break-all; }
+.pay-nama { font-size: 1.15rem; font-weight: 700; color: #1F2937; }
+.pay-note { font-size: 0.9rem; color: #6B7280; margin-top: 8px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -130,9 +139,18 @@ with tab_tempah:
     m2.metric("Deposit 50%", f"RM{deposit:,.0f}")
     m3.metric("Baki", f"RM{baki:,.0f}")
 
-    st.subheader("Maklumat Pembayaran")
+    st.subheader("💳 Maklumat Pembayaran")
     st.write("Untuk locked tarikh, boleh bank in ke akaun berikut:")
-    st.code(f"{BANK_NAMA}\n{BANK_AKAUN}\n{BANK_PEMILIK}", language=None)
+    st.markdown(f"""
+    <div class="pay-card">
+      <div class="pay-bank">{BANK_NAMA}</div>
+      <div class="pay-akaun">{BANK_AKAUN}</div>
+      <div class="pay-nama">{BANK_PEMILIK}</div>
+      <div class="pay-note">Sila semak nombor akaun sebelum transfer</div>
+    </div>
+    """, unsafe_allow_html=True)
+    st.caption("Tekan ikon copy di kotak bawah untuk copy nombor akaun:")
+    st.code(BANK_AKAUN, language=None)
     st.write("Pembayaran DEPOSIT 50% boleh dilakukan untuk locked tarikh dan FULL PAYMENT sehari sebelum check-in.")
     st.write("Alamat, location & no box peti kunci akan diberikan selepas pembayaran penuh dibuat.")
     st.warning("Sebarang pembatalan setelah pembayaran, TIADA PEMULANGAN. Harap maklum.")
