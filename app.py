@@ -102,6 +102,7 @@ HOMESTAY_PHONE = st.secrets.get("homestay_phone", "")
 BULAN_NAMA = ["Januari", "Februari", "Mac", "April", "Mei", "Jun",
               "Julai", "Ogos", "September", "Oktober", "November", "Disember"]
 STATUS_BATAL = ("Ditolak", "Dibatalkan")
+STATUS_PERLU_TINDAKAN = ("Menunggu Semakan", "Menunggu Semakan Bayaran Penuh")
 ZON_MY = ZoneInfo("Asia/Kuala_Lumpur")
 
 def hari_ini():
@@ -717,109 +718,182 @@ with tab_admin:
         st.subheader("Senarai Tempahan")
         if not bookings:
             st.info("Belum ada tempahan.")
+        else:
+            paparan = st.selectbox(
+                "Paparan",
+                ["Perlu Tindakan + Akan Datang", "Perlu Tindakan", "Akan Datang",
+                 "Semua", "Dah Lepas", "Dibatalkan"],
+                key="filter_paparan",
+            )
+            fc1, fc2, fc3 = st.columns(3)
+            filter_bulan = fc1.selectbox(
+                "Bulan check-in", list(range(0, 13)),
+                format_func=lambda x: "Semua Bulan" if x == 0 else BULAN_NAMA[x - 1],
+                key="filter_bulan",
+            )
+            senarai_tahun = [0] + sorted({b["checkin"].year for b in bookings})
+            filter_tahun = fc2.selectbox(
+                "Tahun check-in", senarai_tahun,
+                format_func=lambda x: "Semua Tahun" if x == 0 else str(x),
+                key="filter_tahun",
+            )
+            filter_unit = fc3.selectbox(
+                "Unit", ["Semua Unit"] + list(UNITS.keys()),
+                key="filter_unit",
+            )
+            cari = st.text_input("Cari nama, kod booking atau no telefon", key="filter_cari")
 
-        for b in bookings:
-            st.divider()
-            st.write(f'### {b["kod"]} | {b["unit"]}')
-            st.write(f'Status: **{b["status"]}**')
-            st.write(f'Tempahan dibuat: **{masa_tempahan(b)}**')
-            st.write(f'Nama: **{b["nama"]}**')
-            st.write(f'No Tel: **{b["telefon"]}**')
-            st.write(f'Bilangan tetamu: **{b["tetamu"]} orang**')
-            st.write(f'Check-in: **{b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM**')
-            st.write(f'Check-out: **{b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM**')
-            st.write(f'Total: **RM{b["jumlah"]:,.0f}**')
-            st.write(f'Deposit 50%: **RM{b["deposit"]:,.0f}**')
-            st.write(f'Baki: **RM{b["baki"]:,.0f}**')
-            st.write(f'Jenis pembayaran dipilih: **{b["jenis"]}**')
+            hari_semasa = hari_ini()
+            senarai = []
+            for b in bookings:
+                perlu = b["status"] in STATUS_PERLU_TINDAKAN
+                akan = b["checkout"] > hari_semasa and b["status"] not in STATUS_BATAL
+                lepas = b["checkout"] <= hari_semasa and b["status"] not in STATUS_BATAL
+                batal = b["status"] in STATUS_BATAL
+                if paparan == "Perlu Tindakan + Akan Datang" and not (perlu or akan):
+                    continue
+                if paparan == "Perlu Tindakan" and not perlu:
+                    continue
+                if paparan == "Akan Datang" and not akan:
+                    continue
+                if paparan == "Dah Lepas" and not lepas:
+                    continue
+                if paparan == "Dibatalkan" and not batal:
+                    continue
+                if filter_bulan and b["checkin"].month != filter_bulan:
+                    continue
+                if filter_tahun and b["checkin"].year != filter_tahun:
+                    continue
+                if filter_unit != "Semua Unit" and b["unit"] != filter_unit:
+                    continue
+                if cari.strip():
+                    teks_cari = f'{b["nama"]} {b["kod"]} {b["telefon"]}'.lower()
+                    if cari.strip().lower() not in teks_cari:
+                        continue
+                senarai.append(b)
 
-            rc1, rc2 = st.columns(2)
-            if b.get("bukti_path") and rc1.button("Lihat Resit Deposit", key=f'resit_{b["id"]}'):
-                try:
-                    data_resit = download_resit(b["bukti_path"])
-                    if (b.get("bukti_type") or "").startswith("image/"):
-                        st.image(data_resit, caption=b.get("bukti_nama"), width=350)
+            senarai.sort(key=lambda b: (b["checkin"], b["id"]),
+                         reverse=paparan in ("Semua", "Dah Lepas", "Dibatalkan"))
+            st.caption(f"Menunjuk {len(senarai)} daripada {len(bookings)} tempahan.")
+            if not senarai:
+                st.info("Tiada tempahan ikut filter ini.")
+
+            ikon_status = {
+                "Menunggu Semakan": "🟡",
+                "Menunggu Semakan Bayaran Penuh": "🟠",
+                "Deposit Disahkan": "🔵",
+                "Bayaran Penuh Disahkan": "✅",
+                "Dibatalkan": "❌",
+                "Ditolak": "❌",
+            }
+
+            for b in senarai:
+                unit_pendek = b["unit"].replace("Tamu Homestay Balik Pulau", "Unit")
+                tajuk = (f'{ikon_status.get(b["status"], "•")} '
+                         f'{b["checkin"].strftime("%d/%m/%Y")} • {unit_pendek} • '
+                         f'{b["nama"]} • {b["status"]}')
+                with st.expander(tajuk):
+                    st.write(f'### {b["kod"]} | {b["unit"]}')
+                    st.write(f'Status: **{b["status"]}**')
+                    st.write(f'Tempahan dibuat: **{masa_tempahan(b)}**')
+                    st.write(f'Nama: **{b["nama"]}**')
+                    st.write(f'No Tel: **{b["telefon"]}**')
+                    st.write(f'Bilangan tetamu: **{b["tetamu"]} orang**')
+                    st.write(f'Check-in: **{b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM**')
+                    st.write(f'Check-out: **{b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM**')
+                    st.write(f'Total: **RM{b["jumlah"]:,.0f}**')
+                    st.write(f'Deposit 50%: **RM{b["deposit"]:,.0f}**')
+                    st.write(f'Baki: **RM{b["baki"]:,.0f}**')
+                    st.write(f'Jenis pembayaran dipilih: **{b["jenis"]}**')
+
+                    rc1, rc2 = st.columns(2)
+                    if b.get("bukti_path") and rc1.button("Lihat Resit Deposit", key=f'resit_{b["id"]}'):
+                        try:
+                            data_resit = download_resit(b["bukti_path"])
+                            if (b.get("bukti_type") or "").startswith("image/"):
+                                st.image(data_resit, caption=b.get("bukti_nama"), width=350)
+                            else:
+                                st.download_button("Download Resit Deposit PDF", data=data_resit,
+                                                   file_name=b.get("bukti_nama") or "resit.pdf",
+                                                   mime=b.get("bukti_type") or "application/pdf",
+                                                   key=f'pdf_{b["id"]}')
+                        except Exception:
+                            st.error("Resit deposit tidak dapat dibuka.")
+                    if b.get("bukti2_path") and rc2.button("Lihat Resit Bayaran Penuh", key=f'resit2_{b["id"]}'):
+                        try:
+                            data_resit2 = download_resit(b["bukti2_path"])
+                            if (b.get("bukti2_type") or "").startswith("image/"):
+                                st.image(data_resit2, caption=b.get("bukti2_nama"), width=350)
+                            else:
+                                st.download_button("Download Resit Bayaran Penuh PDF", data=data_resit2,
+                                                   file_name=b.get("bukti2_nama") or "resit2.pdf",
+                                                   mime=b.get("bukti2_type") or "application/pdf",
+                                                   key=f'pdf2_{b["id"]}')
+                        except Exception:
+                            st.error("Resit bayaran penuh tidak dapat dibuka.")
+
+                    status_b = b["status"]
+                    dah_batal = status_b in STATUS_BATAL
+                    tarikh_lepas = b["checkout"] <= hari_ini()
+                    col1, col2 = st.columns(2)
+
+                    if status_b == "Menunggu Semakan" and b["jenis"] != "Bayaran Penuh":
+                        if col1.button("Sahkan Deposit", key=f'deposit_{b["id"]}'):
+                            update_status(b["id"], "Deposit Disahkan")
+                            st.rerun()
+                    elif dah_batal:
+                        col1.button("Sahkan Deposit", key=f'deposit_batal_{b["id"]}', disabled=True)
+                    elif b["jenis"] == "Bayaran Penuh" and status_b != "Bayaran Penuh Disahkan":
+                        col1.button("Bayaran Penuh, Tiada Deposit", key=f'deposit_tiada_{b["id"]}', disabled=True)
+                    elif b["jenis"] == "Bayaran Penuh":
+                        col1.button("Bayaran Penuh, Tiada Deposit", key=f'deposit_tiada_done_{b["id"]}', disabled=True)
                     else:
-                        st.download_button("Download Resit Deposit PDF", data=data_resit,
-                                           file_name=b.get("bukti_nama") or "resit.pdf",
-                                           mime=b.get("bukti_type") or "application/pdf",
-                                           key=f'pdf_{b["id"]}')
-                except Exception:
-                    st.error("Resit deposit tidak dapat dibuka.")
-            if b.get("bukti2_path") and rc2.button("Lihat Resit Bayaran Penuh", key=f'resit2_{b["id"]}'):
-                try:
-                    data_resit2 = download_resit(b["bukti2_path"])
-                    if (b.get("bukti2_type") or "").startswith("image/"):
-                        st.image(data_resit2, caption=b.get("bukti2_nama"), width=350)
+                        col1.button("✅ Deposit Disahkan", key=f'deposit_done_{b["id"]}', disabled=True)
+
+                    if status_b in ("Menunggu Semakan", "Menunggu Semakan Bayaran Penuh"):
+                        if col2.button("Sahkan Bayaran Penuh", key=f'penuh_{b["id"]}'):
+                            update_status(b["id"], "Bayaran Penuh Disahkan")
+                            st.rerun()
+                    elif status_b == "Bayaran Penuh Disahkan":
+                        col2.button("✅ Bayaran Penuh Disahkan", key=f'penuh_done_{b["id"]}', disabled=True)
                     else:
-                        st.download_button("Download Resit Bayaran Penuh PDF", data=data_resit2,
-                                           file_name=b.get("bukti2_nama") or "resit2.pdf",
-                                           mime=b.get("bukti2_type") or "application/pdf",
-                                           key=f'pdf2_{b["id"]}')
-                except Exception:
-                    st.error("Resit bayaran penuh tidak dapat dibuka.")
+                        col2.button("Sahkan Bayaran Penuh", key=f'penuh_wait_{b["id"]}', disabled=True)
 
-            status_b = b["status"]
-            dah_batal = status_b in STATUS_BATAL
-            tarikh_lepas = b["checkout"] <= hari_ini()
-            col1, col2 = st.columns(2)
+                    if dah_batal:
+                        st.button(f"❌ {status_b}", key=f'batal_done_{b["id"]}', disabled=True, use_container_width=True)
+                    elif tarikh_lepas:
+                        st.button("❌ Batalkan Tempahan (Tarikh Dah Lepas)", key=f'batal_lepas_{b["id"]}', disabled=True, use_container_width=True)
+                    else:
+                        tunjuk_batal = st.checkbox("❌ Batalkan Tempahan", key=f'tunjuk_batal_{b["id"]}')
+                        if tunjuk_batal:
+                            st.warning(f'Pasti mahu batalkan tempahan {b["kod"]} atas nama {b["nama"]}? Tarikh {b["checkin"].strftime("%d/%m/%Y")} hingga {b["checkout"].strftime("%d/%m/%Y")} akan dibuka semula.')
+                            pasti = st.checkbox("Saya pasti mahu batalkan tempahan ini", key=f'pasti_batal_{b["id"]}')
+                            if st.button("Ya, Batalkan Tempahan", key=f'batal_{b["id"]}', disabled=not pasti):
+                                update_status(b["id"], "Dibatalkan")
+                                st.rerun()
 
-            if status_b == "Menunggu Semakan" and b["jenis"] != "Bayaran Penuh":
-                if col1.button("Sahkan Deposit", key=f'deposit_{b["id"]}'):
-                    update_status(b["id"], "Deposit Disahkan")
-                    st.rerun()
-            elif dah_batal:
-                col1.button("Sahkan Deposit", key=f'deposit_batal_{b["id"]}', disabled=True)
-            elif b["jenis"] == "Bayaran Penuh" and status_b != "Bayaran Penuh Disahkan":
-                col1.button("Bayaran Penuh, Tiada Deposit", key=f'deposit_tiada_{b["id"]}', disabled=True)
-            elif b["jenis"] == "Bayaran Penuh":
-                col1.button("Bayaran Penuh, Tiada Deposit", key=f'deposit_tiada_done_{b["id"]}', disabled=True)
-            else:
-                col1.button("✅ Deposit Disahkan", key=f'deposit_done_{b["id"]}', disabled=True)
-
-            if status_b in ("Menunggu Semakan", "Menunggu Semakan Bayaran Penuh"):
-                if col2.button("Sahkan Bayaran Penuh", key=f'penuh_{b["id"]}'):
-                    update_status(b["id"], "Bayaran Penuh Disahkan")
-                    st.rerun()
-            elif status_b == "Bayaran Penuh Disahkan":
-                col2.button("✅ Bayaran Penuh Disahkan", key=f'penuh_done_{b["id"]}', disabled=True)
-            else:
-                col2.button("Sahkan Bayaran Penuh", key=f'penuh_wait_{b["id"]}', disabled=True)
-
-            if dah_batal:
-                st.button(f"❌ {status_b}", key=f'batal_done_{b["id"]}', disabled=True, use_container_width=True)
-            elif tarikh_lepas:
-                st.button("❌ Batalkan Tempahan (Tarikh Dah Lepas)", key=f'batal_lepas_{b["id"]}', disabled=True, use_container_width=True)
-            else:
-                with st.expander("❌ Batalkan Tempahan"):
-                    st.warning(f'Pasti mahu batalkan tempahan {b["kod"]} atas nama {b["nama"]}? Tarikh {b["checkin"].strftime("%d/%m/%Y")} hingga {b["checkout"].strftime("%d/%m/%Y")} akan dibuka semula.')
-                    pasti = st.checkbox("Saya pasti mahu batalkan tempahan ini", key=f'pasti_batal_{b["id"]}')
-                    if st.button("Ya, Batalkan Tempahan", key=f'batal_{b["id"]}', disabled=not pasti):
-                        update_status(b["id"], "Dibatalkan")
-                        st.rerun()
-
-            if b["status"] == "Bayaran Penuh Disahkan":
-                unit_info = UNITS[b["unit"]]
-                lock_code = st.secrets.get(unit_info["lock_key"], "XXXX")
-                location = st.secrets.get(unit_info["location_key"], "[LINK LOCATION]")
-                alamat = st.secrets.get(unit_info["alamat_key"], "[ALAMAT]")
-                landmark = st.secrets.get(unit_info["landmark_key"], "")
-                mesej = (
-                    f'Terima kasih atas pembayaran penuh bagi tempahan *{b["unit"]}*\n\n'
-                    f'Kod booking: {b["kod"]}\n'
-                    f'Check-in: {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM\n'
-                    f'Check-out: {b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM\n\n'
-                    f'Berikut adalah alamat, lokasi & No peti kunci 👇🏼 *{landmark}*\n\n'
-                    f'{location}\n\n'
-                    f'Alamat : {alamat}\n\n'
-                    f'No box kunci : {lock_code}\n\n'
-                    'Untuk urusan kunci & penginapan di homestay boleh berurusan dengan :\n\n'
-                    f'{CONTACT_1_NAMA} : {CONTACT_1_PHONE}\n'
-                    f'{CONTACT_2_NAMA} : {CONTACT_2_PHONE}\n'
-                    f'Homestay : {HOMESTAY_PHONE}\n\n'
-                    'Saya hanya admin yang menguruskan tempahan untuk locked 🔐 tarikh. Harap maklum.\n\n'
-                    'Syukran. 🥰'
-                )
-                st.link_button("Hantar Alamat & Kod Kunci via WhatsApp",
-                               f'https://wa.me/{b["telefon"]}?text=' + urllib.parse.quote(mesej),
-                               key=f'wa_{b["id"]}')
+                    if b["status"] == "Bayaran Penuh Disahkan":
+                        unit_info = UNITS[b["unit"]]
+                        lock_code = st.secrets.get(unit_info["lock_key"], "XXXX")
+                        location = st.secrets.get(unit_info["location_key"], "[LINK LOCATION]")
+                        alamat = st.secrets.get(unit_info["alamat_key"], "[ALAMAT]")
+                        landmark = st.secrets.get(unit_info["landmark_key"], "")
+                        mesej = (
+                            f'Terima kasih atas pembayaran penuh bagi tempahan *{b["unit"]}*\n\n'
+                            f'Kod booking: {b["kod"]}\n'
+                            f'Check-in: {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM\n'
+                            f'Check-out: {b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM\n\n'
+                            f'Berikut adalah alamat, lokasi & No peti kunci 👇🏼 *{landmark}*\n\n'
+                            f'{location}\n\n'
+                            f'Alamat : {alamat}\n\n'
+                            f'No box kunci : {lock_code}\n\n'
+                            'Untuk urusan kunci & penginapan di homestay boleh berurusan dengan :\n\n'
+                            f'{CONTACT_1_NAMA} : {CONTACT_1_PHONE}\n'
+                            f'{CONTACT_2_NAMA} : {CONTACT_2_PHONE}\n'
+                            f'Homestay : {HOMESTAY_PHONE}\n\n'
+                            'Saya hanya admin yang menguruskan tempahan untuk locked 🔐 tarikh. Harap maklum.\n\n'
+                            'Syukran. 🥰'
+                        )
+                        st.link_button("Hantar Alamat & Kod Kunci via WhatsApp",
+                                       f'https://wa.me/{b["telefon"]}?text=' + urllib.parse.quote(mesej),
+                                       key=f'wa_{b["id"]}')
