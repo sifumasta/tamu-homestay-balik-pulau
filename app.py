@@ -25,7 +25,7 @@ UNITS = {
 BANK_NAMA = "MBSB"
 BANK_AKAUN = "2005007000068226"
 BANK_PEMILIK = "NURFARAHLIANA SAAD"
-ADMIN_PHONE = "60137722444"  # dummy, tukar kemudian
+ADMIN_PHONE = "60133932464"  # dummy, tukar kemudian
 
 if "bookings" not in st.session_state:
     st.session_state.bookings = []
