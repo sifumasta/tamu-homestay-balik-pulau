@@ -567,7 +567,10 @@ with tab_status:
             c1.markdown(f'<a class="wa-btn" href="https://wa.me/{ADMIN_1_PHONE}?text={urllib.parse.quote(mesej)}" target="_blank">💬 WhatsApp Admin 1</a>', unsafe_allow_html=True)
             c2.markdown(f'<a class="wa-btn" href="https://wa.me/{ADMIN_2_PHONE}?text={urllib.parse.quote(mesej)}" target="_blank">💬 WhatsApp Admin 2</a>', unsafe_allow_html=True)
         elif b["status"] == "Menunggu Semakan":
-            st.info("Admin sedang menyemak resit deposit anda. Selepas deposit disahkan, ruangan upload bayaran penuh akan dibuka di sini.")
+            if b["jenis"] == "Bayaran Penuh":
+                st.info("Admin sedang menyemak resit bayaran penuh anda.")
+            else:
+                st.info("Admin sedang menyemak resit deposit anda. Selepas deposit disahkan, ruangan upload bayaran penuh akan dibuka di sini.")
         elif b["status"] == "Deposit Disahkan":
             st.subheader("💳 Bayaran Penuh Baki")
             st.markdown(f"""
@@ -737,14 +740,19 @@ with tab_admin:
 
             status_b = b["status"]
             dah_batal = status_b in STATUS_BATAL
+            tarikh_lepas = b["checkout"] <= date.today()
             col1, col2 = st.columns(2)
 
-            if status_b == "Menunggu Semakan":
+            if status_b == "Menunggu Semakan" and b["jenis"] != "Bayaran Penuh":
                 if col1.button("Sahkan Deposit", key=f'deposit_{b["id"]}'):
                     update_status(b["id"], "Deposit Disahkan")
                     st.rerun()
             elif dah_batal:
                 col1.button("Sahkan Deposit", key=f'deposit_batal_{b["id"]}', disabled=True)
+            elif b["jenis"] == "Bayaran Penuh" and status_b != "Bayaran Penuh Disahkan":
+                col1.button("Bayaran Penuh, Tiada Deposit", key=f'deposit_tiada_{b["id"]}', disabled=True)
+            elif b["jenis"] == "Bayaran Penuh":
+                col1.button("Bayaran Penuh, Tiada Deposit", key=f'deposit_tiada_done_{b["id"]}', disabled=True)
             else:
                 col1.button("✅ Deposit Disahkan", key=f'deposit_done_{b["id"]}', disabled=True)
 
@@ -759,6 +767,8 @@ with tab_admin:
 
             if dah_batal:
                 st.button(f"❌ {status_b}", key=f'batal_done_{b["id"]}', disabled=True, use_container_width=True)
+            elif tarikh_lepas:
+                st.button("❌ Batalkan Tempahan (Tarikh Dah Lepas)", key=f'batal_lepas_{b["id"]}', disabled=True, use_container_width=True)
             else:
                 with st.expander("❌ Batalkan Tempahan"):
                     st.warning(f'Pasti mahu batalkan tempahan {b["kod"]} atas nama {b["nama"]}? Tarikh {b["checkin"].strftime("%d/%m/%Y")} hingga {b["checkout"].strftime("%d/%m/%Y")} akan dibuka semula.')
