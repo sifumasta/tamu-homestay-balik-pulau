@@ -6,6 +6,7 @@ import requests
 import uuid
 import csv
 import io
+import calendar as cal_module
 
 st.set_page_config(page_title="Tamu Homestay Balik Pulau", layout="centered")
 
@@ -51,6 +52,16 @@ div[data-testid="stMetricValue"] { color: #14532D; }
     padding: 20px; margin: 14px 0; box-shadow: 0 4px 14px rgba(0,0,0,0.08);
 }
 .receipt-card h3 { margin-top: 0; text-align: center; }
+.cal-wrap { background: white; border: 1px solid #E7DFC9; border-radius: 18px; padding: 16px; margin: 12px 0; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+.cal-title { text-align: center; font-weight: 800; color: #14532D; font-size: 1.1rem; margin-bottom: 10px; }
+table.cal { width: 100%; border-collapse: separate; border-spacing: 4px; text-align: center; }
+table.cal th { color: #6B7280; font-size: 0.8rem; padding: 4px 0; }
+table.cal td { padding: 9px 0; border-radius: 10px; font-weight: 700; font-size: 0.95rem; }
+td.kosong { background: #DCFCE7; color: #14532D; }
+td.booked { background: #FECACA; color: #991B1B; text-decoration: line-through; }
+td.lepas { background: #F3F4F6; color: #9CA3AF; }
+td.hari-ini { outline: 3px solid #F59E0B; }
+.cal-legend { text-align: center; font-size: 0.85rem; color: #374151; margin-top: 8px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -78,6 +89,8 @@ BANK_AKAUN = "2005007000068226"
 BANK_PEMILIK = "NURFARAHLIANA SAAD"
 ADMIN_1_PHONE = "60133932462"
 ADMIN_2_PHONE = "60195743799"
+BULAN_NAMA = ["Januari", "Februari", "Mac", "April", "Mei", "Jun",
+              "Julai", "Ogos", "September", "Oktober", "November", "Disember"]
 
 SUPABASE_URL = st.secrets.get("supabase_url", "").rstrip("/")
 SUPABASE_KEY = st.secrets.get("supabase_service_key", "")
@@ -127,6 +140,20 @@ def semua_booking():
         f"{SUPABASE_URL}/rest/v1/bookings",
         headers=sb_headers(),
         params={"select": "*", "order": "checkin.desc"},
+        timeout=20,
+    )
+    r.raise_for_status()
+    return [normalise(b) for b in r.json()]
+
+def booking_unit(unit):
+    r = requests.get(
+        f"{SUPABASE_URL}/rest/v1/bookings",
+        headers=sb_headers(),
+        params={
+            "select": "checkin,checkout,status",
+            "unit": f"eq.{unit}",
+            "status": "neq.Ditolak",
+        },
         timeout=20,
     )
     r.raise_for_status()
@@ -230,6 +257,56 @@ def papar_gambar(unit, info):
                 for g in gambar[1:]:
                     st.image(str(g), use_container_width=True)
 
+def papar_kalendar(unit, senarai_booking, key_prefix):
+    hari_ini = date.today()
+    pilihan_bulan = []
+    tahun, bulan = hari_ini.year, hari_ini.month
+    for _ in range(12):
+        pilihan_bulan.append((tahun, bulan))
+        bulan += 1
+        if bulan > 12:
+            bulan = 1
+            tahun += 1
+
+    tahun_pilih, bulan_pilih = st.selectbox(
+        f"Bulan kalender: {unit}",
+        pilihan_bulan,
+        format_func=lambda x: f"{BULAN_NAMA[x[1] - 1]} {x[0]}",
+        key=f"{key_prefix}_bulan",
+    )
+
+    tarikh_booked = set()
+    for b in senarai_booking:
+        if b.get("unit", unit) != unit or b.get("status") == "Ditolak":
+            continue
+        d = b["checkin"]
+        while d < b["checkout"]:
+            tarikh_booked.add(d)
+            d += timedelta(days=1)
+
+    minggu = cal_module.Calendar(firstweekday=0).monthdatescalendar(tahun_pilih, bulan_pilih)
+    html = [f'<div class="cal-wrap"><div class="cal-title">📅 {unit}<br>{BULAN_NAMA[bulan_pilih - 1]} {tahun_pilih}</div>']
+    html.append('<table class="cal"><tr><th>Isn</th><th>Sel</th><th>Rab</th><th>Kha</th><th>Jum</th><th>Sab</th><th>Aha</th></tr>')
+    for baris in minggu:
+        html.append("<tr>")
+        for d in baris:
+            if d.month != bulan_pilih:
+                html.append("<td></td>")
+            else:
+                if d < hari_ini:
+                    kelas = "lepas"
+                elif d in tarikh_booked:
+                    kelas = "booked"
+                else:
+                    kelas = "kosong"
+                if d == hari_ini:
+                    kelas += " hari-ini"
+                html.append(f'<td class="{kelas}">{d.day}</td>')
+        html.append("</tr>")
+    html.append("</table>")
+    html.append('<div class="cal-legend">🟩 Kosong &nbsp;•&nbsp; 🟥 Dah booking &nbsp;•&nbsp; ⬜ Tarikh lepas</div></div>')
+    st.markdown("".join(html), unsafe_allow_html=True)
+
 def teks_salinan(b):
     return (
         "SALINAN TEMPAHAN TAMU HOMESTAY BALIK PULAU\n"
@@ -274,6 +351,12 @@ with tab_tempah:
     st.success(f'🛏️ {info["bilik"]} &nbsp;•&nbsp; 👥 Maksimum {info["maks"]} orang &nbsp;•&nbsp; 💰 RM{info["harga"]} / malam &nbsp;•&nbsp; Harga sama 7 hari seminggu')
 
     papar_gambar(unit, info)
+
+    st.subheader("📅 Semak Tarikh Kosong")
+    try:
+        papar_kalendar(unit, booking_unit(unit), "tempah")
+    except Exception:
+        st.warning("Kalender tidak dapat dimuatkan buat masa ini.")
 
     col1, col2 = st.columns(2)
     checkin = col1.date_input("Check-in", min_value=date.today())
@@ -471,16 +554,19 @@ with tab_admin:
             st.error("Tidak dapat baca database.")
             st.caption(str(e))
 
+        st.subheader("📅 Kalender Booking")
+        for idx, unit_nama in enumerate(UNITS):
+            papar_kalendar(unit_nama, bookings, f"admin{idx}")
+
         st.subheader("📊 Report Bulanan")
-        bulan_nama = ["Januari", "Februari", "Mac", "April", "Mei", "Jun",
-                      "Julai", "Ogos", "September", "Oktober", "November", "Disember"]
         tahun_ini = date.today().year
         rc1, rc2 = st.columns(2)
         bulan_pilih = rc1.selectbox("Bulan", list(range(1, 13)),
                                     index=date.today().month - 1,
-                                    format_func=lambda x: bulan_nama[x - 1])
+                                    format_func=lambda x: BULAN_NAMA[x - 1],
+                                    key="report_bulan")
         tahun_pilih = rc2.selectbox("Tahun", list(range(tahun_ini - 1, tahun_ini + 3)),
-                                    index=1)
+                                    index=1, key="report_tahun")
         report = [b for b in bookings
                   if b["checkin"].month == bulan_pilih
                   and b["checkin"].year == tahun_pilih
