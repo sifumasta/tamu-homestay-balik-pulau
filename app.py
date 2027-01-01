@@ -26,11 +26,11 @@ img { border-radius: 16px; box-shadow: 0 4px 18px rgba(0,0,0,0.15); }
 }
 .hero h1 { color: white !important; margin: 0; font-size: 2rem; }
 .hero p { margin: 6px 0 0 0; color: #FDE68A; font-size: 1rem; }
-.wa-btn {
+a.wa-btn, .wa-btn {
     display: block; text-align: center; background: #25D366; color: white !important;
-    padding: 12px; border-radius: 12px; font-weight: 700; text-decoration: none;
+    padding: 12px; border-radius: 12px; font-weight: 700; text-decoration: none !important;
 }
-.wa-btn:hover { background: #1EBE5B; }
+a.wa-btn:hover, .wa-btn:hover { background: #1EBE5B; text-decoration: none !important; }
 div[data-testid="stMetric"] {
     background: white; border: 1px solid #E7DFC9; border-radius: 14px;
     padding: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);
@@ -504,6 +504,76 @@ def teks_salinan(b):
         "Terima kasih."
     )
 
+def jana_pdf_report(tajuk, baris_ringkasan, report):
+    def esc(teks):
+        teks = str(teks).encode("latin-1", "replace").decode("latin-1")
+        return teks.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    baris = [(tajuk, 15, True), ("", 11, False)]
+    for r in baris_ringkasan:
+        baris.append((r, 11, False))
+    baris.append(("", 11, False))
+    baris.append(("Senarai Tempahan", 13, True))
+    baris.append(("-" * 72, 10, False))
+    for i, b in enumerate(report, start=1):
+        unit_pendek = b["unit"].replace("Tamu Homestay Balik Pulau", "Unit")
+        baris.append((f'{i}. {b["kod"]} | {b["nama"]} | {b["telefon"]}', 11, True))
+        baris.append((f'   {unit_pendek} | Check-in {b["checkin"].strftime("%d/%m/%Y")} | '
+                      f'Check-out {b["checkout"].strftime("%d/%m/%Y")} | {b["malam"]} malam', 10, False))
+        baris.append((f'   Total RM{b["jumlah"]:,.0f} | Deposit RM{b["deposit"]:,.0f} | '
+                      f'Baki RM{b["baki"]:,.0f} | {b["status"]}', 10, False))
+        baris.append(("", 10, False))
+
+    muka_surat = [baris[i:i + 42] for i in range(0, len(baris), 42)] or [[]]
+    objek = []
+
+    def tambah_objek(kandungan):
+        objek.append(kandungan if isinstance(kandungan, bytes) else kandungan.encode("latin-1"))
+        return len(objek)
+
+    nombor_muka = []
+    kandungan_muka = []
+    for halaman in muka_surat:
+        aliran = ["BT"]
+        y = 800
+        for teks, saiz, tebal in halaman:
+            font = "F2" if tebal else "F1"
+            aliran.append(f"/{font} {saiz} Tf 45 {y} Td ({esc(teks)}) Tj -45 -{y} Td")
+            y -= 17 if saiz >= 13 else 15
+        aliran.append("ET")
+        kandungan_muka.append("\n".join(aliran).encode("latin-1"))
+
+    # Objek 1 katalog, 2 senarai muka, 3 font biasa, 4 font tebal,
+    # kemudian pasangan muka dan kandungan untuk setiap halaman.
+    jumlah_objek = 4 + len(muka_surat) * 2
+    senarai_muka = " ".join(f"{5 + i * 2} 0 R" for i in range(len(muka_surat)))
+    tambah_objek("<< /Type /Catalog /Pages 2 0 R >>")
+    tambah_objek(f"<< /Type /Pages /Kids [{senarai_muka}] /Count {len(muka_surat)} >>")
+    tambah_objek("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    tambah_objek("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    for i, aliran in enumerate(kandungan_muka):
+        nombor_kandungan = 6 + i * 2
+        tambah_objek(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Contents {nombor_kandungan} 0 R "
+            "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>"
+        )
+        tambah_objek(b"<< /Length " + str(len(aliran)).encode() + b" >>\nstream\n" + aliran + b"\nendstream")
+
+    pdf = bytearray(b"%PDF-1.4\n")
+    kedudukan = [0]
+    for i, kandungan in enumerate(objek, start=1):
+        kedudukan.append(len(pdf))
+        pdf += f"{i} 0 obj\n".encode() + kandungan + b"\nendobj\n"
+    mula_xref = len(pdf)
+    pdf += f"xref\n0 {jumlah_objek + 1}\n".encode()
+    pdf += b"0000000000 65535 f \n"
+    for pos in kedudukan[1:]:
+        pdf += f"{pos:010d} 00000 n \n".encode()
+    pdf += (f"trailer\n<< /Size {jumlah_objek + 1} /Root 1 0 R >>\n"
+            f"startxref\n{mula_xref}\n%%EOF").encode()
+    return bytes(pdf)
+
 st.markdown("""
 <div class="hero">
   <h1>🏡 Tamu Homestay Balik Pulau</h1>
@@ -870,10 +940,16 @@ with tab_admin:
                                     key="report_bulan")
         tahun_pilih = rc2.selectbox("Tahun", list(range(tahun_ini - 1, tahun_ini + 3)),
                                     index=1, key="report_tahun")
+        unit_report_pilih = st.selectbox(
+            "Unit", ["Semua Unit"] + list(UNITS.keys()),
+            key="report_unit",
+        )
         report = [b for b in bookings
                   if b["checkin"].month == bulan_pilih
                   and b["checkin"].year == tahun_pilih
-                  and b["status"] not in STATUS_BATAL]
+                  and b["status"] not in STATUS_BATAL
+                  and (unit_report_pilih == "Semua Unit" or b["unit"] == unit_report_pilih)]
+        report.sort(key=lambda b: (b["checkin"], b["id"]))
 
         total_jualan = sum(b["jumlah"] for b in report)
         total_malam = sum(b["malam"] for b in report)
@@ -890,30 +966,63 @@ with tab_admin:
         r4.metric("Dah Kutip", f"RM{deposit_kutip:,.0f}")
         st.metric("Baki Belum Bayar", f"RM{baki_belum:,.0f}")
 
-        for unit_nama in UNITS:
+        unit_dipapar = list(UNITS.keys()) if unit_report_pilih == "Semua Unit" else [unit_report_pilih]
+        for unit_nama in unit_dipapar:
             unit_report = [b for b in report if b["unit"] == unit_nama]
             st.write(f'**{unit_nama}:** {len(unit_report)} booking, '
                      f'{sum(b["malam"] for b in unit_report)} malam, '
                      f'RM{sum(b["jumlah"] for b in unit_report):,.0f}')
 
+        format_report = st.radio(
+            "Format report", ["CSV", "PDF"],
+            horizontal=True, key="report_format",
+        )
+        if unit_report_pilih == "Semua Unit":
+            slug_unit = "semua-unit"
+        elif unit_report_pilih.endswith(" 1"):
+            slug_unit = "unit-1"
+        else:
+            slug_unit = "unit-2"
+
         if report:
-            output = io.StringIO()
-            writer = csv.writer(output)
-            writer.writerow(["Kod", "Nama", "Telefon", "Unit", "Check-in", "Check-out",
-                             "Malam", "Harga Asal", "Diskaun", "Kupon", "Total", "Deposit", "Baki", "Jenis", "Status", "Tempahan Dibuat"])
-            for b in report:
-                writer.writerow([b["kod"], b["nama"], b["telefon"], b["unit"],
-                                 b["checkin"].isoformat(), b["checkout"].isoformat(),
-                                 b["malam"], b["harga_asal"], b["diskaun"], b.get("kupon_kod") or "",
-                                 b["jumlah"], b["deposit"], b["baki"],
-                                 b["jenis"], b["status"], masa_tempahan(b)])
-            st.download_button(
-                "⬇️ Download Report CSV",
-                data=output.getvalue(),
-                file_name=f"report-{tahun_pilih}-{bulan_pilih:02d}.csv",
-                mime="text/csv",
-                use_container_width=True,
-            )
+            if format_report == "CSV":
+                output = io.StringIO()
+                writer = csv.writer(output)
+                writer.writerow(["Kod", "Nama", "Telefon", "Unit", "Check-in", "Check-out",
+                                 "Malam", "Harga Asal", "Diskaun", "Kupon", "Total", "Deposit", "Baki", "Jenis", "Status", "Tempahan Dibuat"])
+                for b in report:
+                    writer.writerow([b["kod"], b["nama"], b["telefon"], b["unit"],
+                                     b["checkin"].isoformat(), b["checkout"].isoformat(),
+                                     b["malam"], b["harga_asal"], b["diskaun"], b.get("kupon_kod") or "",
+                                     b["jumlah"], b["deposit"], b["baki"],
+                                     b["jenis"], b["status"], masa_tempahan(b)])
+                st.download_button(
+                    "⬇️ Download Report CSV",
+                    data=output.getvalue(),
+                    file_name=f"report-{tahun_pilih}-{bulan_pilih:02d}-{slug_unit}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+            else:
+                tajuk_pdf = (f"Report Bulanan Tamu Homestay Balik Pulau - "
+                             f"{BULAN_NAMA[bulan_pilih - 1]} {tahun_pilih}")
+                ringkasan_pdf = [
+                    f"Unit: {unit_report_pilih}",
+                    f"Jumlah Booking: {len(report)}",
+                    f"Jumlah Malam: {total_malam}",
+                    f"Total Jualan: RM{total_jualan:,.0f}",
+                    f"Dah Kutip: RM{deposit_kutip:,.0f}",
+                    f"Baki Belum Bayar: RM{baki_belum:,.0f}",
+                ]
+                st.download_button(
+                    "⬇️ Download Report PDF",
+                    data=jana_pdf_report(tajuk_pdf, ringkasan_pdf, report),
+                    file_name=f"report-{tahun_pilih}-{bulan_pilih:02d}-{slug_unit}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                )
+        else:
+            st.info("Tiada tempahan untuk report ini.")
 
         st.divider()
         st.subheader("🎟️ Kupon Diskaun")
