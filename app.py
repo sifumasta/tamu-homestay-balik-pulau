@@ -953,26 +953,77 @@ with tab_admin:
             st.warning("Senarai kupon tidak dapat dimuatkan.")
         if senarai_kupon:
             st.write("**Senarai kupon:**")
+            paparan_kupon = st.selectbox(
+                "Paparan kupon",
+                ["Aktif", "Belum Guna", "Dah Guna", "Dah Luput", "Semua"],
+                key="filter_paparan_kupon",
+            )
+            cari_kod_kupon = st.text_input("Cari kod kupon", key="filter_cari_kupon")
+
+            kupon_tapis = []
             for k in senarai_kupon:
+                dah_guna = k["digunakan"]
+                dah_luput = (not dah_guna and k.get("tarikh_luput")
+                             and k["tarikh_luput"] < hari_ini())
+                aktif = not dah_guna and not dah_luput
+                if paparan_kupon == "Aktif" and not aktif:
+                    continue
+                if paparan_kupon == "Belum Guna" and dah_guna:
+                    continue
+                if paparan_kupon == "Dah Guna" and not dah_guna:
+                    continue
+                if paparan_kupon == "Dah Luput" and not dah_luput:
+                    continue
+                if cari_kod_kupon.strip() and cari_kod_kupon.strip().lower() not in k["kod"].lower():
+                    continue
+                kupon_tapis.append(k)
+
+            st.caption(f"Menunjuk {len(kupon_tapis)} daripada {len(senarai_kupon)} kupon.")
+            if not kupon_tapis:
+                st.info("Tiada kupon ikut filter ini.")
+
+            for k in kupon_tapis:
                 unit_pendek = k["unit"].replace("Tamu Homestay Balik Pulau", "Unit")
                 luput_teks = k["tarikh_luput"].strftime("%d/%m/%Y") if k.get("tarikh_luput") else "Tiada luput"
                 if k["digunakan"]:
-                    status_kupon = f'❌ Dah guna (booking id {k.get("booking_id") or "-"})'
+                    ikon_kupon = "❌"
+                    status_ringkas = "Dah guna"
+                    status_kupon = f'Dah guna (booking id {k.get("booking_id") or "-"})'
                 elif k.get("tarikh_luput") and k["tarikh_luput"] < hari_ini():
-                    status_kupon = "⌛ Dah luput"
+                    ikon_kupon = "⌛"
+                    status_ringkas = "Dah luput"
+                    status_kupon = "Dah luput"
                 else:
-                    status_kupon = "✅ Belum guna"
-                kc1, kc2 = st.columns([3, 1])
-                kc1.write(f'**{k["kod"]}** • RM{k["nilai_per_malam"]:,.0f}/malam • {unit_pendek} • Luput: {luput_teks} • {status_kupon}')
-                if not k["digunakan"]:
-                    if kc2.button("Padam", key=f'padam_kupon_{k["id"]}'):
-                        try:
-                            padam_kupon(k["id"])
-                            if st.session_state.kupon_baru and st.session_state.kupon_baru["id"] == k["id"]:
-                                st.session_state.kupon_baru = None
-                            st.rerun()
-                        except Exception:
-                            st.error("Kupon tidak dapat dipadam.")
+                    ikon_kupon = "✅"
+                    status_ringkas = f'Luput {luput_teks}' if k.get("tarikh_luput") else "Tiada luput"
+                    status_kupon = "Belum guna"
+                tajuk_kupon = (f'{ikon_kupon} {k["kod"]} • RM{k["nilai_per_malam"]:,.0f}/malam • '
+                               f'{unit_pendek} • {status_ringkas}')
+                with st.expander(tajuk_kupon):
+                    st.write(f'Kod kupon: **{k["kod"]}**')
+                    st.write(f'Diskaun: **RM{k["nilai_per_malam"]:,.0f} per malam**')
+                    st.write(f'Unit: **{k["unit"]}**')
+                    st.write(f'Tarikh luput: **{luput_teks}**')
+                    st.write(f'Status: **{status_kupon}**')
+                    st.write(f'Dijana: **{masa_tempahan(k)}**')
+                    if not k["digunakan"]:
+                        st.caption("Tekan ikon copy untuk copy kod kupon:")
+                        st.code(k["kod"], language=None)
+                        st.caption("Ayat siap untuk hantar pada bakal penyewa, tekan ikon copy:")
+                        st.code(
+                            f'Assalamualaikum, ini kod kupon diskaun RM{k["nilai_per_malam"]:,.0f} per malam untuk {k["unit"]}: {k["kod"]}\n'
+                            "Masukkan kod ini dalam kotak Kupon Diskaun masa buat tempahan, lepas tu tekan Semak Kupon. "
+                            "Kod ini boleh guna sekali sahaja. Terima kasih.",
+                            language=None,
+                        )
+                        if st.button("Padam Kupon", key=f'padam_kupon_{k["id"]}'):
+                            try:
+                                padam_kupon(k["id"])
+                                if st.session_state.kupon_baru and st.session_state.kupon_baru["id"] == k["id"]:
+                                    st.session_state.kupon_baru = None
+                                st.rerun()
+                            except Exception:
+                                st.error("Kupon tidak dapat dipadam.")
 
         st.divider()
         st.subheader("Senarai Tempahan")
