@@ -558,8 +558,10 @@ def jana_pdf_resit(b):
         return teks.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
     HIJAU = "0.078 0.325 0.176"
+    HIJAU_GELAP = "0.043 0.227 0.122"
+    EMAS = "0.788 0.588 0.118"
     KELABU = "0.42 0.45 0.50"
-    GARIS = "0.75 0.75 0.75"
+    GARIS = "0.82 0.82 0.82"
 
     def teks(aliran, nilai, x, y, saiz=10, tebal=False, warna="0 0 0", kanan=False):
         nilai = str(nilai)
@@ -579,17 +581,27 @@ def jana_pdf_resit(b):
         telefon_syarikat = "+" + telefon_syarikat
 
     aliran = []
-    # Kepala surat syarikat di kanan
-    teks(aliran, SYARIKAT_NAMA, 545, 792, saiz=16, tebal=True, warna=HIJAU, kanan=True)
-    teks(aliran, f"No. Pendaftaran: {SYARIKAT_NO_PENDAFTARAN}", 545, 774, saiz=9, warna=KELABU, kanan=True)
-    y = 760
+    # Monogram HD dalam kotak hijau, kiri atas
+    aliran.append(f"{HIJAU_GELAP} rg 50 738 58 58 re f")
+    aliran.append(f"{EMAS} rg 50 738 58 3 re f")
+    teks(aliran, "HD", 64, 762, saiz=24, tebal=True, warna="1 1 1")
+    teks(aliran, "TAMU HOMESTAY", 50, 724, saiz=8, tebal=True, warna=HIJAU)
+    teks(aliran, "BALIK PULAU", 50, 713, saiz=8, warna=EMAS)
+
+    # Nama syarikat gaya letterhead di kanan
+    teks(aliran, "HARRAZ DREAM", 545, 788, saiz=21, tebal=True, warna=HIJAU_GELAP, kanan=True)
+    teks(aliran, "E N T E R P R I S E", 545, 770, saiz=11, tebal=True, warna=EMAS, kanan=True)
+    aliran.append(f"{EMAS} rg 385 761 160 1.5 re f")
+    teks(aliran, f"No. Pendaftaran: {SYARIKAT_NO_PENDAFTARAN}", 545, 748, saiz=8.5, warna=KELABU, kanan=True)
+    y = 735
     for baris_alamat in SYARIKAT_ALAMAT:
-        teks(aliran, baris_alamat, 545, y, saiz=9, warna=KELABU, kanan=True)
-        y -= 13
-    teks(aliran, f"Telefon: {telefon_syarikat}", 545, y, saiz=9, warna=KELABU, kanan=True)
-    y -= 18
+        teks(aliran, baris_alamat, 545, y, saiz=8.5, warna=KELABU, kanan=True)
+        y -= 12
+    teks(aliran, f"Telefon: {telefon_syarikat}", 545, y, saiz=8.5, warna=KELABU, kanan=True)
+    y -= 16
     aliran.append(f"{HIJAU} rg 50 {y} 495 2 re f")
-    y -= 34
+    aliran.append(f"{EMAS} rg 50 {y - 3} 495 1 re f")
+    y -= 36
 
     teks(aliran, "RESIT / BUKTI TEMPAHAN", 50, y, saiz=17, tebal=True, warna=HIJAU)
     y -= 28
@@ -604,15 +616,16 @@ def jana_pdf_resit(b):
     teks(aliran, f'No. Telefon / WhatsApp: {b["telefon"]}', 50, y, saiz=10)
     y -= 30
 
-    # Kepala jadual keterangan
     aliran.append(f"{HIJAU} rg 50 {y - 5} 495 22 re f")
     teks(aliran, "Keterangan", 58, y + 2, saiz=10, tebal=True, warna="1 1 1")
     teks(aliran, "Amaun", 537, y + 2, saiz=10, tebal=True, warna="1 1 1", kanan=True)
-    y -= 30
+    y -= 32
 
     keterangan = [
         (f'Nama Homestay: {b["unit"]}', ""),
-        (f'Tempoh: {tarikh_melayu(b["checkin"])} - {tarikh_melayu(b["checkout"])}, {b["malam"]} malam', ""),
+        (f'Check-in: {tarikh_melayu(b["checkin"])}, jam 2:00 PM', ""),
+        (f'Check-out: {tarikh_melayu(b["checkout"])}, jam 12:00 PM', ""),
+        (f'Tempoh Penginapan: {b["malam"]} malam', ""),
         (f'Jenis Unit: {info_unit.get("bilik", "-")}', ""),
         (f'Bilangan Tetamu: {b["tetamu"]} orang', ""),
         ("Jumlah Caj Penginapan", f'RM{b["harga_asal"]:,.2f}'),
@@ -624,10 +637,10 @@ def jana_pdf_resit(b):
         teks(aliran, label, 58, y, saiz=10)
         if amaun:
             teks(aliran, amaun, 537, y, saiz=10, kanan=True)
-        y -= 18
-        aliran.append(f"{GARIS} RG 50 {y + 5} 495 0.5 re S")
+        aliran.append(f"{GARIS} RG 50 {y - 7} 495 0.5 re S")
+        y -= 21
 
-    y -= 8
+    y -= 6
     aliran.append(f"{HIJAU} rg 50 {y - 6} 495 24 re f")
     teks(aliran, "JUMLAH KESELURUHAN", 58, y + 1, saiz=11, tebal=True, warna="1 1 1")
     teks(aliran, f'RM{b["jumlah"]:,.2f}', 537, y + 1, saiz=11, tebal=True, warna="1 1 1", kanan=True)
@@ -639,25 +652,41 @@ def jana_pdf_resit(b):
     teks(aliran, "Baki Perlu Dibayar", 58, y, saiz=10, tebal=True)
     teks(aliran, f"RM{baki_resit:,.2f}", 537, y, saiz=10, tebal=True, kanan=True)
     y -= 18
+    teks(aliran, "Cara Bayaran: Pindahan Bank", 58, y, saiz=10)
+    y -= 18
     teks(aliran, f'Status Bayaran: {b["status"]}', 58, y, saiz=10)
-    y -= 36
+    if baki_resit > 0:
+        y -= 18
+        tarikh_akhir = b["checkin"] - timedelta(days=1)
+        teks(aliran, f'Baki perlu dibayar selewat-lewatnya {tarikh_melayu(tarikh_akhir)} '
+                     f'(sehari sebelum check-in).', 58, y, saiz=10, tebal=True, warna=HIJAU)
+    y -= 34
 
-    teks(aliran, "Resit ini dijana secara automatik oleh sistem tempahan.", 50, y, saiz=9, warna=KELABU)
-    y -= 14
+    teks(aliran, "Syarat & Nota", 50, y, saiz=10, tebal=True, warna=HIJAU)
+    y -= 15
+    teks(aliran, "1. Sebarang pembatalan setelah pembayaran, tiada pemulangan.", 50, y, saiz=9, warna=KELABU)
+    y -= 13
+    teks(aliran, "2. Alamat, location dan no. box peti kunci akan diberikan selepas", 50, y, saiz=9, warna=KELABU)
+    y -= 13
+    teks(aliran, "    pembayaran penuh dibuat.", 50, y, saiz=9, warna=KELABU)
+    y -= 13
+    teks(aliran, "3. Resit ini dijana secara automatik oleh sistem tempahan.", 50, y, saiz=9, warna=KELABU)
+    y -= 22
     teks(aliran, "Terima kasih kerana memilih Tamu Homestay Balik Pulau.", 50, y, saiz=9, warna=KELABU)
 
     # Kotak cop dan tandatangan
-    kotak_y = 95
-    aliran.append(f"{HIJAU} RG 345 {kotak_y} 200 95 re S")
-    teks(aliran, SYARIKAT_NAMA, 445, kotak_y + 72, saiz=9, tebal=True, warna=HIJAU, kanan=False)
-    # Pusatkan nama syarikat dalam kotak secara anggaran
-    aliran.pop()
-    teks(aliran, SYARIKAT_NAMA, 445 + len(SYARIKAT_NAMA) * 9 * 0.26, kotak_y + 72,
-         saiz=9, tebal=True, warna=HIJAU, kanan=True)
-    teks(aliran, SYARIKAT_NO_PENDAFTARAN, 445 + len(SYARIKAT_NO_PENDAFTARAN) * 8 * 0.26,
-         kotak_y + 56, saiz=8, warna=KELABU, kanan=True)
-    teks(aliran, "Cop & Tandatangan Sah", 445 + len("Cop & Tandatangan Sah") * 9 * 0.26,
-         kotak_y + 18, saiz=9, warna=KELABU, kanan=True)
+    kotak_y = 70
+    aliran.append(f"{HIJAU} RG 345 {kotak_y} 200 92 re S")
+    aliran.append(f"{EMAS} rg 345 {kotak_y + 89} 200 3 re f")
+    teks(aliran, "HARRAZ DREAM ENTERPRISE",
+         445 + len("HARRAZ DREAM ENTERPRISE") * 8.5 * 0.26, kotak_y + 68,
+         saiz=8.5, tebal=True, warna=HIJAU, kanan=True)
+    teks(aliran, SYARIKAT_NO_PENDAFTARAN,
+         445 + len(SYARIKAT_NO_PENDAFTARAN) * 8 * 0.26, kotak_y + 54,
+         saiz=8, warna=KELABU, kanan=True)
+    teks(aliran, "Cop & Tandatangan Sah",
+         445 + len("Cop & Tandatangan Sah") * 9 * 0.26, kotak_y + 16,
+         saiz=9, warna=KELABU, kanan=True)
 
     return bina_pdf(["\n".join(aliran).encode("latin-1")], lebar=595, tinggi=842)
 
