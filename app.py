@@ -1086,6 +1086,65 @@ with tab_admin:
             senarai.sort(key=lambda b: (b["checkin"], b["id"]),
                          reverse=paparan in ("Semua", "Dah Lepas", "Dibatalkan"))
             st.caption(f"Menunjuk {len(senarai)} daripada {len(bookings)} tempahan.")
+
+            senarai_penjaga = [
+                b for b in bookings
+                if b["status"] == "Bayaran Penuh Disahkan"
+                and (not filter_bulan or b["checkin"].month == filter_bulan)
+                and (not filter_tahun or b["checkin"].year == filter_tahun)
+                and (filter_unit == "Semua Unit" or b["unit"] == filter_unit)
+            ]
+            senarai_penjaga.sort(key=lambda b: (b["checkin"], b["id"]))
+
+            if filter_bulan and filter_tahun:
+                tempoh_teks = f'bulan {BULAN_NAMA[filter_bulan - 1]} {filter_tahun}'
+            elif filter_bulan:
+                tempoh_teks = f'bulan {BULAN_NAMA[filter_bulan - 1]}'
+            elif filter_tahun:
+                tempoh_teks = f'tahun {filter_tahun}'
+            else:
+                tempoh_teks = "semua tempahan"
+
+            st.write("**Hantar senarai penyewa kepada penjaga homestay:**")
+            st.caption(f'{len(senarai_penjaga)} penyewa bayaran penuh disahkan untuk {tempoh_teks}. '
+                       "Senarai ikut filter Bulan, Tahun dan Unit di atas.")
+            if not senarai_penjaga:
+                st.info("Tiada penyewa bayaran penuh disahkan ikut filter ini, jadi tiada senarai untuk dihantar.")
+            else:
+                def mesej_penjaga(nama_penjaga):
+                    baris = [
+                        f"Assalamualaikum {nama_penjaga}, ini senarai penyewa yang akan masuk homestay "
+                        f"untuk {tempoh_teks}, untuk persediaan perkemasan homestay.",
+                        "",
+                    ]
+                    for i, b in enumerate(senarai_penjaga, start=1):
+                        if b["unit"].endswith(" 1"):
+                            unit_teks = "Home 1 (1 Bilik)"
+                        elif b["unit"].endswith(" 2"):
+                            unit_teks = "Home 2 (3 Bilik)"
+                        else:
+                            unit_teks = b["unit"]
+                        baris.append(f'{i}. {b["nama"]}')
+                        baris.append(f'No Tel: {b["telefon"]}')
+                        baris.append(f'Unit: {unit_teks}')
+                        baris.append(f'Check-in: {b["checkin"].strftime("%d/%m/%Y")}')
+                        baris.append(f'Check-out: {b["checkout"].strftime("%d/%m/%Y")}')
+                        baris.append("")
+                    baris.append(f"Jumlah: {len(senarai_penjaga)} tempahan. Terima kasih.")
+                    return "\n".join(baris)
+
+                nama_penjaga_1 = CONTACT_1_NAMA or "Saad"
+                nama_penjaga_2 = CONTACT_2_NAMA or "Noraini"
+                pc1, pc2 = st.columns(2)
+                pc1.markdown(
+                    f'<a class="wa-btn" href="https://wa.me/{bersih_telefon(CONTACT_1_PHONE)}?text={urllib.parse.quote(mesej_penjaga(nama_penjaga_1))}" target="_blank">💬 Hantar ke {nama_penjaga_1}</a>',
+                    unsafe_allow_html=True,
+                )
+                pc2.markdown(
+                    f'<a class="wa-btn" href="https://wa.me/{bersih_telefon(CONTACT_2_PHONE)}?text={urllib.parse.quote(mesej_penjaga(nama_penjaga_2))}" target="_blank">💬 Hantar ke {nama_penjaga_2}</a>',
+                    unsafe_allow_html=True,
+                )
+
             if not senarai:
                 st.info("Tiada tempahan ikut filter ini.")
 
