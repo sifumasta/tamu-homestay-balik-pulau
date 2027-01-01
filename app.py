@@ -102,6 +102,13 @@ CONTACT_1_PHONE = st.secrets.get("contact_1_phone", "")
 CONTACT_2_NAMA = st.secrets.get("contact_2_nama", "")
 CONTACT_2_PHONE = st.secrets.get("contact_2_phone", "")
 HOMESTAY_PHONE = st.secrets.get("homestay_phone", "")
+SYARIKAT_NAMA = "HARRAZ DREAM ENTERPRISE"
+SYARIKAT_NO_PENDAFTARAN = "201303120976 (002224934-H)"
+SYARIKAT_ALAMAT = [
+    "SD Apartment II, 408, Blk N, No. 3,",
+    "Persiaran Meranti PJU 9,",
+    "52200 Bdr Sri Damansara, Wilayah Persekutuan",
+]
 BULAN_NAMA = ["Januari", "Februari", "Mac", "April", "Mei", "Jun",
               "Julai", "Ogos", "September", "Oktober", "November", "Disember"]
 STATUS_BATAL = ("Ditolak", "Dibatalkan")
@@ -511,7 +518,7 @@ def dah_bayar(b):
         return b["deposit"]
     return 0
 
-def bina_pdf(halaman_aliran):
+def bina_pdf(halaman_aliran, lebar=842, tinggi=595):
     objek = []
 
     def tambah_objek(kandungan):
@@ -525,7 +532,7 @@ def bina_pdf(halaman_aliran):
     tambah_objek("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
     for i, aliran in enumerate(halaman_aliran):
         tambah_objek(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] "
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {lebar} {tinggi}] "
             f"/Contents {6 + i * 2} 0 R "
             "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>"
         )
@@ -544,6 +551,115 @@ def bina_pdf(halaman_aliran):
     pdf += (f"trailer\n<< /Size {jumlah_objek + 1} /Root 1 0 R >>\n"
             f"startxref\n{mula_xref}\n%%EOF").encode()
     return bytes(pdf)
+
+def jana_pdf_resit(b):
+    def esc(teks):
+        teks = str(teks).encode("latin-1", "replace").decode("latin-1")
+        return teks.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    HIJAU = "0.078 0.325 0.176"
+    KELABU = "0.42 0.45 0.50"
+    GARIS = "0.75 0.75 0.75"
+
+    def teks(aliran, nilai, x, y, saiz=10, tebal=False, warna="0 0 0", kanan=False):
+        nilai = str(nilai)
+        if kanan:
+            x = x - len(nilai) * saiz * 0.52
+        font = "F2" if tebal else "F1"
+        aliran.append(f"BT /{font} {saiz} Tf {warna} rg {x:.1f} {y} Td ({esc(nilai)}) Tj ET")
+
+    def tarikh_melayu(d):
+        return f"{d.day} {BULAN_NAMA[d.month - 1]} {d.year}"
+
+    bayar = dah_bayar(b)
+    baki_resit = b["jumlah"] - bayar
+    info_unit = UNITS.get(b["unit"], {})
+    telefon_syarikat = ADMIN_1_PHONE
+    if telefon_syarikat.startswith("60"):
+        telefon_syarikat = "+" + telefon_syarikat
+
+    aliran = []
+    # Kepala surat syarikat di kanan
+    teks(aliran, SYARIKAT_NAMA, 545, 792, saiz=16, tebal=True, warna=HIJAU, kanan=True)
+    teks(aliran, f"No. Pendaftaran: {SYARIKAT_NO_PENDAFTARAN}", 545, 774, saiz=9, warna=KELABU, kanan=True)
+    y = 760
+    for baris_alamat in SYARIKAT_ALAMAT:
+        teks(aliran, baris_alamat, 545, y, saiz=9, warna=KELABU, kanan=True)
+        y -= 13
+    teks(aliran, f"Telefon: {telefon_syarikat}", 545, y, saiz=9, warna=KELABU, kanan=True)
+    y -= 18
+    aliran.append(f"{HIJAU} rg 50 {y} 495 2 re f")
+    y -= 34
+
+    teks(aliran, "RESIT / BUKTI TEMPAHAN", 50, y, saiz=17, tebal=True, warna=HIJAU)
+    y -= 28
+    teks(aliran, f'No. Tempahan: {b["kod"]}', 50, y, saiz=10, tebal=True)
+    teks(aliran, f"Tarikh Resit: {tarikh_melayu(hari_ini())}", 545, y, saiz=10, kanan=True)
+    y -= 32
+
+    teks(aliran, "Nama & Maklumat Pelanggan", 50, y, saiz=11, tebal=True, warna=HIJAU)
+    y -= 18
+    teks(aliran, f'Nama: {b["nama"]}', 50, y, saiz=10)
+    y -= 15
+    teks(aliran, f'No. Telefon / WhatsApp: {b["telefon"]}', 50, y, saiz=10)
+    y -= 30
+
+    # Kepala jadual keterangan
+    aliran.append(f"{HIJAU} rg 50 {y - 5} 495 22 re f")
+    teks(aliran, "Keterangan", 58, y + 2, saiz=10, tebal=True, warna="1 1 1")
+    teks(aliran, "Amaun", 537, y + 2, saiz=10, tebal=True, warna="1 1 1", kanan=True)
+    y -= 30
+
+    keterangan = [
+        (f'Nama Homestay: {b["unit"]}', ""),
+        (f'Tempoh: {tarikh_melayu(b["checkin"])} - {tarikh_melayu(b["checkout"])}, {b["malam"]} malam', ""),
+        (f'Jenis Unit: {info_unit.get("bilik", "-")}', ""),
+        (f'Bilangan Tetamu: {b["tetamu"]} orang', ""),
+        ("Jumlah Caj Penginapan", f'RM{b["harga_asal"]:,.2f}'),
+    ]
+    if b.get("diskaun"):
+        keterangan.append((f'Diskaun Kupon {b.get("kupon_kod") or ""}', f'-RM{b["diskaun"]:,.2f}'))
+
+    for label, amaun in keterangan:
+        teks(aliran, label, 58, y, saiz=10)
+        if amaun:
+            teks(aliran, amaun, 537, y, saiz=10, kanan=True)
+        y -= 18
+        aliran.append(f"{GARIS} RG 50 {y + 5} 495 0.5 re S")
+
+    y -= 8
+    aliran.append(f"{HIJAU} rg 50 {y - 6} 495 24 re f")
+    teks(aliran, "JUMLAH KESELURUHAN", 58, y + 1, saiz=11, tebal=True, warna="1 1 1")
+    teks(aliran, f'RM{b["jumlah"]:,.2f}', 537, y + 1, saiz=11, tebal=True, warna="1 1 1", kanan=True)
+    y -= 36
+
+    teks(aliran, "Jumlah Telah Dibayar", 58, y, saiz=10)
+    teks(aliran, f"RM{bayar:,.2f}", 537, y, saiz=10, kanan=True)
+    y -= 18
+    teks(aliran, "Baki Perlu Dibayar", 58, y, saiz=10, tebal=True)
+    teks(aliran, f"RM{baki_resit:,.2f}", 537, y, saiz=10, tebal=True, kanan=True)
+    y -= 18
+    teks(aliran, f'Status Bayaran: {b["status"]}', 58, y, saiz=10)
+    y -= 36
+
+    teks(aliran, "Resit ini dijana secara automatik oleh sistem tempahan.", 50, y, saiz=9, warna=KELABU)
+    y -= 14
+    teks(aliran, "Terima kasih kerana memilih Tamu Homestay Balik Pulau.", 50, y, saiz=9, warna=KELABU)
+
+    # Kotak cop dan tandatangan
+    kotak_y = 95
+    aliran.append(f"{HIJAU} RG 345 {kotak_y} 200 95 re S")
+    teks(aliran, SYARIKAT_NAMA, 445, kotak_y + 72, saiz=9, tebal=True, warna=HIJAU, kanan=False)
+    # Pusatkan nama syarikat dalam kotak secara anggaran
+    aliran.pop()
+    teks(aliran, SYARIKAT_NAMA, 445 + len(SYARIKAT_NAMA) * 9 * 0.26, kotak_y + 72,
+         saiz=9, tebal=True, warna=HIJAU, kanan=True)
+    teks(aliran, SYARIKAT_NO_PENDAFTARAN, 445 + len(SYARIKAT_NO_PENDAFTARAN) * 8 * 0.26,
+         kotak_y + 56, saiz=8, warna=KELABU, kanan=True)
+    teks(aliran, "Cop & Tandatangan Sah", 445 + len("Cop & Tandatangan Sah") * 9 * 0.26,
+         kotak_y + 18, saiz=9, warna=KELABU, kanan=True)
+
+    return bina_pdf(["\n".join(aliran).encode("latin-1")], lebar=595, tinggi=842)
 
 def jana_pdf_report(bulan, tahun, unit_pilih, report):
     def esc(teks):
@@ -1567,6 +1683,15 @@ with tab_admin:
                     st.write(f'Deposit 50%: **RM{b["deposit"]:,.0f}**')
                     st.write(f'Baki: **RM{b["baki"]:,.0f}**')
                     st.write(f'Jenis pembayaran dipilih: **{b["jenis"]}**')
+
+                    st.download_button(
+                        "🧾 Download Resit PDF",
+                        data=jana_pdf_resit(b),
+                        file_name=f'resit-{b["kod"]}.pdf',
+                        mime="application/pdf",
+                        key=f'resit_pdf_{b["id"]}',
+                        use_container_width=True,
+                    )
 
                     rc1, rc2 = st.columns(2)
                     if b.get("bukti_path") and rc1.button("Lihat Resit Deposit", key=f'resit_{b["id"]}'):
