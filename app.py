@@ -93,7 +93,9 @@ UNITS = {
 BANK_NAMA = st.secrets.get("bank_nama", "")
 BANK_AKAUN = st.secrets.get("bank_akaun", "")
 BANK_PEMILIK = st.secrets.get("bank_pemilik", "")
+ADMIN_1_NAMA = st.secrets.get("admin_1_nama", "Farah")
 ADMIN_1_PHONE = st.secrets.get("admin_1_phone", "")
+ADMIN_2_NAMA = st.secrets.get("admin_2_nama", "Nisa")
 ADMIN_2_PHONE = st.secrets.get("admin_2_phone", "")
 CONTACT_1_NAMA = st.secrets.get("contact_1_nama", "")
 CONTACT_1_PHONE = st.secrets.get("contact_1_phone", "")
@@ -1105,15 +1107,15 @@ with tab_admin:
             else:
                 tempoh_teks = "semua tempahan"
 
-            st.write("**Hantar senarai penyewa kepada penjaga homestay:**")
+            st.write("**Hantar senarai penyewa:**")
             st.caption(f'{len(senarai_penjaga)} penyewa bayaran penuh disahkan untuk {tempoh_teks}. '
                        "Senarai ikut filter Bulan, Tahun dan Unit di atas.")
             if not senarai_penjaga:
                 st.info("Tiada penyewa bayaran penuh disahkan ikut filter ini, jadi tiada senarai untuk dihantar.")
             else:
-                def mesej_penjaga(nama_penjaga):
+                def mesej_penjaga(nama_penerima):
                     baris = [
-                        f"Assalamualaikum {nama_penjaga}, ini senarai penyewa yang akan masuk homestay "
+                        f"Assalamualaikum {nama_penerima}, ini senarai penyewa yang akan masuk homestay "
                         f"untuk {tempoh_teks}, untuk persediaan perkemasan homestay.",
                         "",
                     ]
@@ -1133,8 +1135,8 @@ with tab_admin:
                     baris.append(f"Jumlah: {len(senarai_penjaga)} tempahan. Terima kasih.")
                     return "\n".join(baris)
 
-                nama_penjaga_1 = CONTACT_1_NAMA or "Saad"
-                nama_penjaga_2 = CONTACT_2_NAMA or "Noraini"
+                nama_penjaga_1 = CONTACT_1_NAMA or "En. Saad"
+                nama_penjaga_2 = CONTACT_2_NAMA or "Pn. Ani"
                 pc1, pc2 = st.columns(2)
                 pc1.markdown(
                     f'<a class="wa-btn" href="https://wa.me/{bersih_telefon(CONTACT_1_PHONE)}?text={urllib.parse.quote(mesej_penjaga(nama_penjaga_1))}" target="_blank">💬 Hantar ke {nama_penjaga_1}</a>',
@@ -1142,6 +1144,16 @@ with tab_admin:
                 )
                 pc2.markdown(
                     f'<a class="wa-btn" href="https://wa.me/{bersih_telefon(CONTACT_2_PHONE)}?text={urllib.parse.quote(mesej_penjaga(nama_penjaga_2))}" target="_blank">💬 Hantar ke {nama_penjaga_2}</a>',
+                    unsafe_allow_html=True,
+                )
+                st.write("")
+                ac1, ac2 = st.columns(2)
+                ac1.markdown(
+                    f'<a class="wa-btn" href="https://wa.me/{bersih_telefon(ADMIN_1_PHONE)}?text={urllib.parse.quote(mesej_penjaga(ADMIN_1_NAMA))}" target="_blank">💬 Hantar ke {ADMIN_1_NAMA}</a>',
+                    unsafe_allow_html=True,
+                )
+                ac2.markdown(
+                    f'<a class="wa-btn" href="https://wa.me/{bersih_telefon(ADMIN_2_PHONE)}?text={urllib.parse.quote(mesej_penjaga(ADMIN_2_NAMA))}" target="_blank">💬 Hantar ke {ADMIN_2_NAMA}</a>',
                     unsafe_allow_html=True,
                 )
 
