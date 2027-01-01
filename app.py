@@ -518,23 +518,57 @@ def dah_bayar(b):
         return b["deposit"]
     return 0
 
-def bina_pdf(halaman_aliran, lebar=842, tinggi=595):
+def baca_cop():
+    fail = Path("assets/cop.jpg")
+    if not fail.exists():
+        return None
+    try:
+        data = fail.read_bytes()
+        i = 2
+        while i < len(data) - 9:
+            if data[i] != 0xFF:
+                i += 1
+                continue
+            penanda = data[i + 1]
+            if penanda in (0xC0, 0xC1, 0xC2):
+                tinggi = int.from_bytes(data[i + 5:i + 7], "big")
+                lebar = int.from_bytes(data[i + 7:i + 9], "big")
+                komponen = data[i + 9]
+                return data, lebar, tinggi, komponen
+            panjang = int.from_bytes(data[i + 2:i + 4], "big")
+            i += 2 + panjang
+    except Exception:
+        return None
+    return None
+
+def bina_pdf(halaman_aliran, lebar=842, tinggi=595, gambar=None):
     objek = []
 
     def tambah_objek(kandungan):
         objek.append(kandungan if isinstance(kandungan, bytes) else kandungan.encode("latin-1"))
 
-    jumlah_objek = 4 + len(halaman_aliran) * 2
-    senarai_muka = " ".join(f"{5 + i * 2} 0 R" for i in range(len(halaman_aliran)))
+    mula_muka = 6 if gambar else 5
+    jumlah_objek = (mula_muka - 1) + len(halaman_aliran) * 2
+    senarai_muka = " ".join(f"{mula_muka + i * 2} 0 R" for i in range(len(halaman_aliran)))
     tambah_objek("<< /Type /Catalog /Pages 2 0 R >>")
     tambah_objek(f"<< /Type /Pages /Kids [{senarai_muka}] /Count {len(halaman_aliran)} >>")
     tambah_objek("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     tambah_objek("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    if gambar:
+        data_gambar, lebar_gambar, tinggi_gambar, komponen = gambar
+        ruang_warna = "/DeviceGray" if komponen == 1 else "/DeviceRGB"
+        tambah_objek(
+            f"<< /Type /XObject /Subtype /Image /Width {lebar_gambar} /Height {tinggi_gambar} "
+            f"/ColorSpace {ruang_warna} /BitsPerComponent 8 /Filter /DCTDecode "
+            f"/Length {len(data_gambar)} >>\nstream\n".encode("latin-1")
+            + data_gambar + b"\nendstream"
+        )
     for i, aliran in enumerate(halaman_aliran):
+        sumber_gambar = " /XObject << /Im1 5 0 R >>" if gambar else ""
         tambah_objek(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {lebar} {tinggi}] "
-            f"/Contents {6 + i * 2} 0 R "
-            "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>"
+            f"/Contents {mula_muka + 1 + i * 2} 0 R "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >>{sumber_gambar} >> >>"
         )
         tambah_objek(b"<< /Length " + str(len(aliran)).encode() + b" >>\nstream\n" + aliran + b"\nendstream")
 
@@ -579,29 +613,32 @@ def jana_pdf_resit(b):
     telefon_syarikat = ADMIN_1_PHONE
     if telefon_syarikat.startswith("60"):
         telefon_syarikat = "+" + telefon_syarikat
+    cop = baca_cop()
 
     aliran = []
-    # Monogram HD dalam kotak hijau, kiri atas
-    aliran.append(f"{HIJAU_GELAP} rg 50 738 58 58 re f")
-    aliran.append(f"{EMAS} rg 50 738 58 3 re f")
-    teks(aliran, "HD", 64, 762, saiz=24, tebal=True, warna="1 1 1")
-    teks(aliran, "TAMU HOMESTAY", 50, 724, saiz=8, tebal=True, warna=HIJAU)
-    teks(aliran, "BALIK PULAU", 50, 713, saiz=8, warna=EMAS)
+    # Letterhead: atas kotak HD sama paras dengan atas nama syarikat (y=796)
+    aliran.append(f"{HIJAU_GELAP} rg 50 742 54 54 re f")
+    aliran.append(f"{EMAS} rg 50 742 54 3 re f")
+    teks(aliran, "HD", 63, 760, saiz=23, tebal=True, warna="1 1 1")
+    teks(aliran, "TAMU HOMESTAY", 51, 728, saiz=7.5, tebal=True, warna=HIJAU)
+    teks(aliran, "BALIK PULAU", 57, 717, saiz=7.5, warna=EMAS)
 
-    # Nama syarikat gaya letterhead di kanan
-    teks(aliran, "HARRAZ DREAM", 545, 788, saiz=21, tebal=True, warna=HIJAU_GELAP, kanan=True)
-    teks(aliran, "E N T E R P R I S E", 545, 770, saiz=11, tebal=True, warna=EMAS, kanan=True)
-    aliran.append(f"{EMAS} rg 385 761 160 1.5 re f")
-    teks(aliran, f"No. Pendaftaran: {SYARIKAT_NO_PENDAFTARAN}", 545, 748, saiz=8.5, warna=KELABU, kanan=True)
-    y = 735
+    # Blok syarikat di kanan, semua rata kiri pada x yang sama
+    blok_x = 340
+    teks(aliran, "HARRAZ DREAM", blok_x, 780, saiz=20, tebal=True, warna=HIJAU_GELAP)
+    teks(aliran, "E N T E R P R I S E", blok_x, 762, saiz=10.5, tebal=True, warna=EMAS)
+    aliran.append(f"{EMAS} rg {blok_x} 754 205 1.5 re f")
+    y = 740
+    teks(aliran, f"No. Pendaftaran: {SYARIKAT_NO_PENDAFTARAN}", blok_x, y, saiz=8.5, warna=KELABU)
+    y -= 12
     for baris_alamat in SYARIKAT_ALAMAT:
-        teks(aliran, baris_alamat, 545, y, saiz=8.5, warna=KELABU, kanan=True)
+        teks(aliran, baris_alamat, blok_x, y, saiz=8.5, warna=KELABU)
         y -= 12
-    teks(aliran, f"Telefon: {telefon_syarikat}", 545, y, saiz=8.5, warna=KELABU, kanan=True)
-    y -= 16
+    teks(aliran, f"Telefon: {telefon_syarikat}", blok_x, y, saiz=8.5, warna=KELABU)
+    y -= 14
     aliran.append(f"{HIJAU} rg 50 {y} 495 2 re f")
     aliran.append(f"{EMAS} rg 50 {y - 3} 495 1 re f")
-    y -= 36
+    y -= 34
 
     teks(aliran, "RESIT / BUKTI TEMPAHAN", 50, y, saiz=17, tebal=True, warna=HIJAU)
     y -= 28
@@ -674,21 +711,35 @@ def jana_pdf_resit(b):
     y -= 22
     teks(aliran, "Terima kasih kerana memilih Tamu Homestay Balik Pulau.", 50, y, saiz=9, warna=KELABU)
 
-    # Kotak cop dan tandatangan
-    kotak_y = 70
-    aliran.append(f"{HIJAU} RG 345 {kotak_y} 200 92 re S")
-    aliran.append(f"{EMAS} rg 345 {kotak_y + 89} 200 3 re f")
-    teks(aliran, "HARRAZ DREAM ENTERPRISE",
-         445 + len("HARRAZ DREAM ENTERPRISE") * 8.5 * 0.26, kotak_y + 68,
-         saiz=8.5, tebal=True, warna=HIJAU, kanan=True)
-    teks(aliran, SYARIKAT_NO_PENDAFTARAN,
-         445 + len(SYARIKAT_NO_PENDAFTARAN) * 8 * 0.26, kotak_y + 54,
-         saiz=8, warna=KELABU, kanan=True)
-    teks(aliran, "Cop & Tandatangan Sah",
-         445 + len("Cop & Tandatangan Sah") * 9 * 0.26, kotak_y + 16,
-         saiz=9, warna=KELABU, kanan=True)
+    # Cop syarikat di bawah kanan, atas tulisan Cop & Tandatangan Sah
+    if cop:
+        _, lebar_cop, tinggi_cop, _ = cop
+        papar_lebar = 150
+        papar_tinggi = papar_lebar * tinggi_cop / lebar_cop
+        if papar_tinggi > 150:
+            papar_tinggi = 150
+            papar_lebar = papar_tinggi * lebar_cop / tinggi_cop
+        cop_x = 545 - papar_lebar
+        cop_y = 62
+        aliran.append(f"q {papar_lebar:.1f} 0 0 {papar_tinggi:.1f} {cop_x:.1f} {cop_y} cm /Im1 Do Q")
+        teks(aliran, "Cop & Tandatangan Sah",
+             470 + len("Cop & Tandatangan Sah") * 9 * 0.26, 46,
+             saiz=9, warna=KELABU, kanan=True)
+    else:
+        kotak_y = 70
+        aliran.append(f"{HIJAU} RG 345 {kotak_y} 200 92 re S")
+        aliran.append(f"{EMAS} rg 345 {kotak_y + 89} 200 3 re f")
+        teks(aliran, "HARRAZ DREAM ENTERPRISE",
+             445 + len("HARRAZ DREAM ENTERPRISE") * 8.5 * 0.26, kotak_y + 68,
+             saiz=8.5, tebal=True, warna=HIJAU, kanan=True)
+        teks(aliran, SYARIKAT_NO_PENDAFTARAN,
+             445 + len(SYARIKAT_NO_PENDAFTARAN) * 8 * 0.26, kotak_y + 54,
+             saiz=8, warna=KELABU, kanan=True)
+        teks(aliran, "Cop & Tandatangan Sah",
+             445 + len("Cop & Tandatangan Sah") * 9 * 0.26, kotak_y + 16,
+             saiz=9, warna=KELABU, kanan=True)
 
-    return bina_pdf(["\n".join(aliran).encode("latin-1")], lebar=595, tinggi=842)
+    return bina_pdf(["\n".join(aliran).encode("latin-1")], lebar=595, tinggi=842, gambar=cop)
 
 def jana_pdf_report(bulan, tahun, unit_pilih, report):
     def esc(teks):
