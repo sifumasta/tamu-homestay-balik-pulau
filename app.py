@@ -504,58 +504,158 @@ def teks_salinan(b):
         "Terima kasih."
     )
 
-def jana_pdf_report(tajuk, baris_ringkasan, report):
+def dah_bayar(b):
+    if b["status"] == "Bayaran Penuh Disahkan":
+        return b["jumlah"]
+    if b["status"] in ("Deposit Disahkan", "Menunggu Semakan Bayaran Penuh"):
+        return b["deposit"]
+    return 0
+
+def jana_pdf_report(bulan, tahun, unit_pilih, report):
     def esc(teks):
         teks = str(teks).encode("latin-1", "replace").decode("latin-1")
         return teks.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
-    baris = [(tajuk, 15, True), ("", 11, False)]
-    for r in baris_ringkasan:
-        baris.append((r, 11, False))
-    baris.append(("", 11, False))
-    baris.append(("Senarai Tempahan", 13, True))
-    baris.append(("-" * 72, 10, False))
-    for i, b in enumerate(report, start=1):
-        unit_pendek = b["unit"].replace("Tamu Homestay Balik Pulau", "Unit")
-        baris.append((f'{i}. {b["kod"]} | {b["nama"]} | {b["telefon"]}', 11, True))
-        baris.append((f'   {unit_pendek} | Check-in {b["checkin"].strftime("%d/%m/%Y")} | '
-                      f'Check-out {b["checkout"].strftime("%d/%m/%Y")} | {b["malam"]} malam', 10, False))
-        baris.append((f'   Total RM{b["jumlah"]:,.0f} | Deposit RM{b["deposit"]:,.0f} | '
-                      f'Baki RM{b["baki"]:,.0f} | {b["status"]}', 10, False))
-        baris.append(("", 10, False))
+    HIJAU = "0.078 0.325 0.176"
+    HIJAU_CERAH = "0.863 0.988 0.906"
+    EMAS = "0.992 0.902 0.541"
+    KELABU = "0.42 0.45 0.50"
+    GARIS = "0.85 0.82 0.74"
 
-    muka_surat = [baris[i:i + 42] for i in range(0, len(baris), 42)] or [[]]
+    total_jualan = sum(b["jumlah"] for b in report)
+    total_diterima = sum(dah_bayar(b) for b in report)
+    total_baki = total_jualan - total_diterima
+    total_malam = sum(b["malam"] for b in report)
+
+    # Kolum: tajuk, x, lebar, jajaran (L kiri, R kanan, C tengah)
+    kolum = [
+        ("Kod Booking", 35, 88, "L"),
+        ("Nama", 123, 100, "L"),
+        ("No Tel", 223, 78, "L"),
+        ("Unit", 301, 40, "C"),
+        ("Check-in", 341, 60, "C"),
+        ("Check-out", 401, 60, "C"),
+        ("Malam", 461, 36, "C"),
+        ("Total (RM)", 497, 58, "R"),
+        ("Dah Bayar (RM)", 555, 72, "R"),
+        ("Baki (RM)", 627, 52, "R"),
+        ("Status", 679, 128, "L"),
+    ]
+
+    def teks_kolum(aliran, nilai, kol, y, saiz=8, tebal=False, warna="0 0 0"):
+        tajuk, x, lebar, jajaran = kol
+        nilai = str(nilai)
+        maks_aksara = max(4, int(lebar / (saiz * 0.52)))
+        if len(nilai) > maks_aksara:
+            nilai = nilai[:maks_aksara - 1] + "."
+        anggaran_lebar = len(nilai) * saiz * 0.52
+        if jajaran == "R":
+            tx = x + lebar - anggaran_lebar - 4
+        elif jajaran == "C":
+            tx = x + (lebar - anggaran_lebar) / 2
+        else:
+            tx = x + 4
+        font = "F2" if tebal else "F1"
+        aliran.append(f"BT /{font} {saiz} Tf {warna} rg {tx:.1f} {y} Td ({esc(nilai)}) Tj ET")
+
+    def kepala_jadual(aliran, y):
+        aliran.append(f"{HIJAU} rg 35 {y - 5} 772 20 re f")
+        for kol in kolum:
+            teks_kolum(aliran, kol[0], kol, y + 2, saiz=8, tebal=True, warna="1 1 1")
+        return y - 24
+
+    halaman_aliran = []
+    # Pecah tempahan ikut muka surat: muka pertama 15 baris, seterusnya 20.
+    kumpulan = []
+    baki_senarai = list(report)
+    kumpulan.append(baki_senarai[:15])
+    baki_senarai = baki_senarai[15:]
+    while baki_senarai:
+        kumpulan.append(baki_senarai[:20])
+        baki_senarai = baki_senarai[20:]
+    if not kumpulan:
+        kumpulan = [[]]
+    jumlah_halaman = len(kumpulan)
+
+    for no_halaman, senarai in enumerate(kumpulan, start=1):
+        aliran = []
+        # Kepala hijau
+        aliran.append(f"{HIJAU} rg 0 505 842 90 re f")
+        aliran.append(f"BT /F2 19 Tf 1 1 1 rg 35 558 Td (TAMU HOMESTAY BALIK PULAU) Tj ET")
+        aliran.append(f"BT /F1 12 Tf {EMAS} rg 35 536 Td (Report Bulanan - {esc(BULAN_NAMA[bulan - 1])} {tahun}) Tj ET")
+        aliran.append(f"BT /F1 9 Tf 1 1 1 rg 35 519 Td (Unit: {esc(unit_pilih)}    |    Dijana pada {hari_ini().strftime('%d/%m/%Y')}) Tj ET")
+
+        y = 478
+        if no_halaman == 1:
+            # Kotak ringkasan
+            aliran.append(f"{HIJAU_CERAH} rg 35 {y - 62} 772 78 re f")
+            aliran.append(f"{GARIS} RG 35 {y - 62} 772 78 re S")
+            ringkasan = [
+                ("Jumlah Booking", str(len(report))),
+                ("Jumlah Malam", str(total_malam)),
+                ("Total Jualan", f"RM{total_jualan:,.0f}"),
+                ("Jumlah Bayaran Diterima", f"RM{total_diterima:,.0f}"),
+                ("Baki Belum Bayar", f"RM{total_baki:,.0f}"),
+            ]
+            lebar_kotak = 772 / len(ringkasan)
+            for i, (label, nilai) in enumerate(ringkasan):
+                x = 35 + i * lebar_kotak
+                aliran.append(f"BT /F1 8 Tf {KELABU} rg {x + 12:.0f} {y - 6} Td ({esc(label)}) Tj ET")
+                aliran.append(f"BT /F2 14 Tf {HIJAU} rg {x + 12:.0f} {y - 30} Td ({esc(nilai)}) Tj ET")
+            y -= 92
+
+        aliran.append(f"BT /F2 12 Tf {HIJAU} rg 35 {y + 8} Td (Senarai Tempahan) Tj ET")
+        y = kepala_jadual(aliran, y - 12)
+
+        for i, b in enumerate(senarai):
+            if i % 2 == 1:
+                aliran.append(f"0.98 0.96 0.92 rg 35 {y - 5} 772 19 re f")
+            aliran.append(f"{GARIS} RG 35 {y - 5} 772 19 re S")
+            bayar = dah_bayar(b)
+            nilai_baris = [
+                b["kod"], b["nama"], b["telefon"],
+                b["unit"].replace("Tamu Homestay Balik Pulau", "Unit"),
+                b["checkin"].strftime("%d/%m/%Y"),
+                b["checkout"].strftime("%d/%m/%Y"),
+                b["malam"],
+                f'{b["jumlah"]:,.0f}', f"{bayar:,.0f}",
+                f'{b["jumlah"] - bayar:,.0f}', b["status"],
+            ]
+            for nilai, kol in zip(nilai_baris, kolum):
+                teks_kolum(aliran, nilai, kol, y + 1, saiz=8)
+            y -= 19
+
+        if no_halaman == jumlah_halaman:
+            # Baris jumlah
+            aliran.append(f"{HIJAU} rg 35 {y - 6} 772 21 re f")
+            teks_kolum(aliran, "JUMLAH", kolum[1], y + 1, saiz=9, tebal=True, warna="1 1 1")
+            teks_kolum(aliran, total_malam, kolum[6], y + 1, saiz=9, tebal=True, warna="1 1 1")
+            teks_kolum(aliran, f"{total_jualan:,.0f}", kolum[7], y + 1, saiz=9, tebal=True, warna="1 1 1")
+            teks_kolum(aliran, f"{total_diterima:,.0f}", kolum[8], y + 1, saiz=9, tebal=True, warna="1 1 1")
+            teks_kolum(aliran, f"{total_baki:,.0f}", kolum[9], y + 1, saiz=9, tebal=True, warna="1 1 1")
+            y -= 42
+            aliran.append(f"BT /F1 8 Tf {KELABU} rg 35 {y} Td "
+                          f"(Nota: Jumlah Bayaran Diterima ialah deposit dan bayaran penuh yang telah disahkan "
+                          f"untuk tempahan check-in bulan ini.) Tj ET")
+
+        aliran.append(f"BT /F1 8 Tf {KELABU} rg 760 24 Td (Muka {no_halaman} / {jumlah_halaman}) Tj ET")
+        halaman_aliran.append("\n".join(aliran).encode("latin-1"))
+
     objek = []
 
     def tambah_objek(kandungan):
         objek.append(kandungan if isinstance(kandungan, bytes) else kandungan.encode("latin-1"))
-        return len(objek)
 
-    nombor_muka = []
-    kandungan_muka = []
-    for halaman in muka_surat:
-        aliran = ["BT"]
-        y = 800
-        for teks, saiz, tebal in halaman:
-            font = "F2" if tebal else "F1"
-            aliran.append(f"/{font} {saiz} Tf 45 {y} Td ({esc(teks)}) Tj -45 -{y} Td")
-            y -= 17 if saiz >= 13 else 15
-        aliran.append("ET")
-        kandungan_muka.append("\n".join(aliran).encode("latin-1"))
-
-    # Objek 1 katalog, 2 senarai muka, 3 font biasa, 4 font tebal,
-    # kemudian pasangan muka dan kandungan untuk setiap halaman.
-    jumlah_objek = 4 + len(muka_surat) * 2
-    senarai_muka = " ".join(f"{5 + i * 2} 0 R" for i in range(len(muka_surat)))
+    jumlah_objek = 4 + len(halaman_aliran) * 2
+    senarai_muka = " ".join(f"{5 + i * 2} 0 R" for i in range(len(halaman_aliran)))
     tambah_objek("<< /Type /Catalog /Pages 2 0 R >>")
-    tambah_objek(f"<< /Type /Pages /Kids [{senarai_muka}] /Count {len(muka_surat)} >>")
+    tambah_objek(f"<< /Type /Pages /Kids [{senarai_muka}] /Count {len(halaman_aliran)} >>")
     tambah_objek("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     tambah_objek("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
-    for i, aliran in enumerate(kandungan_muka):
-        nombor_kandungan = 6 + i * 2
+    for i, aliran in enumerate(halaman_aliran):
         tambah_objek(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-            f"/Contents {nombor_kandungan} 0 R "
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] "
+            f"/Contents {6 + i * 2} 0 R "
             "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>"
         )
         tambah_objek(b"<< /Length " + str(len(aliran)).encode() + b" >>\nstream\n" + aliran + b"\nendstream")
@@ -953,17 +1053,15 @@ with tab_admin:
 
         total_jualan = sum(b["jumlah"] for b in report)
         total_malam = sum(b["malam"] for b in report)
-        deposit_kutip = sum(b["deposit"] if b["status"] in ("Deposit Disahkan", "Menunggu Semakan Bayaran Penuh")
-                            else b["jumlah"] if b["status"] == "Bayaran Penuh Disahkan"
-                            else 0 for b in report)
-        baki_belum = sum(b["baki"] for b in report if b["status"] == "Deposit Disahkan")
+        deposit_kutip = sum(dah_bayar(b) for b in report)
+        baki_belum = total_jualan - deposit_kutip
 
         r1, r2 = st.columns(2)
         r1.metric("Jumlah Booking", len(report))
         r2.metric("Jumlah Malam", total_malam)
         r3, r4 = st.columns(2)
         r3.metric("Total Jualan", f"RM{total_jualan:,.0f}")
-        r4.metric("Dah Kutip", f"RM{deposit_kutip:,.0f}")
+        r4.metric("Jumlah Bayaran Diterima", f"RM{deposit_kutip:,.0f}")
         st.metric("Baki Belum Bayar", f"RM{baki_belum:,.0f}")
 
         unit_dipapar = list(UNITS.keys()) if unit_report_pilih == "Semua Unit" else [unit_report_pilih]
@@ -1004,19 +1102,9 @@ with tab_admin:
                     use_container_width=True,
                 )
             else:
-                tajuk_pdf = (f"Report Bulanan Tamu Homestay Balik Pulau - "
-                             f"{BULAN_NAMA[bulan_pilih - 1]} {tahun_pilih}")
-                ringkasan_pdf = [
-                    f"Unit: {unit_report_pilih}",
-                    f"Jumlah Booking: {len(report)}",
-                    f"Jumlah Malam: {total_malam}",
-                    f"Total Jualan: RM{total_jualan:,.0f}",
-                    f"Dah Kutip: RM{deposit_kutip:,.0f}",
-                    f"Baki Belum Bayar: RM{baki_belum:,.0f}",
-                ]
                 st.download_button(
                     "⬇️ Download Report PDF",
-                    data=jana_pdf_report(tajuk_pdf, ringkasan_pdf, report),
+                    data=jana_pdf_report(bulan_pilih, tahun_pilih, unit_report_pilih, report),
                     file_name=f"report-{tahun_pilih}-{bulan_pilih:02d}-{slug_unit}.pdf",
                     mime="application/pdf",
                     use_container_width=True,
