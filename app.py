@@ -8,6 +8,7 @@ import uuid
 import csv
 import io
 import calendar as cal_module
+import secrets as py_secrets
 
 st.set_page_config(page_title="Tamu Homestay Balik Pulau", layout="centered")
 
@@ -129,6 +130,10 @@ if "last_booking" not in st.session_state:
     st.session_state.last_booking = None
 if "status_booking" not in st.session_state:
     st.session_state.status_booking = None
+if "kupon_disahkan" not in st.session_state:
+    st.session_state.kupon_disahkan = None
+if "kupon_baru" not in st.session_state:
+    st.session_state.kupon_baru = None
 
 def sb_headers(extra=None):
     h = {
@@ -145,9 +150,17 @@ def normalise(b):
     for k in ["checkin", "checkout"]:
         if isinstance(b.get(k), str):
             b[k] = date.fromisoformat(b[k])
-    for k in ["jumlah", "deposit", "baki"]:
+    for k in ["jumlah", "deposit", "baki", "diskaun"]:
         b[k] = float(b.get(k) or 0)
+    b["harga_asal"] = float(b["harga_asal"]) if b.get("harga_asal") is not None else b["jumlah"]
     return b
+
+def normalise_kupon(k):
+    k = dict(k)
+    k["nilai_per_malam"] = float(k.get("nilai_per_malam") or 0)
+    if isinstance(k.get("tarikh_luput"), str):
+        k["tarikh_luput"] = date.fromisoformat(k["tarikh_luput"])
+    return k
 
 def tarikh_bertindih(unit, mula, tamat):
     r = requests.get(
@@ -199,6 +212,107 @@ def cari_booking(kod, telefon):
     r.raise_for_status()
     data = r.json()
     return normalise(data[0]) if data else None
+
+def cari_kupon(kod):
+    r = requests.get(
+        f"{SUPABASE_URL}/rest/v1/coupons",
+        headers=sb_headers(),
+        params={"select": "*", "kod": f"eq.{kod}"},
+        timeout=20,
+    )
+    r.raise_for_status()
+    data = r.json()
+    return normalise_kupon(data[0]) if data else None
+
+def semak_kupon(kod, unit):
+    kupon = cari_kupon(kod)
+    if not kupon:
+        return None, "Kod kupon tidak dijumpai. Sila semak ejaan kod."
+    if kupon["digunakan"]:
+        return None, "Kod kupon ini telah digunakan."
+    if kupon.get("tarikh_luput") and kupon["tarikh_luput"] < hari_ini():
+        return None, f'Kod kupon ini telah luput pada {kupon["tarikh_luput"].strftime("%d/%m/%Y")}.'
+    if kupon["unit"] not in ("Semua Unit", unit):
+        return None, f'Kod kupon ini hanya untuk {kupon["unit"]}.'
+    return kupon, None
+
+def semua_kupon():
+    r = requests.get(
+        f"{SUPABASE_URL}/rest/v1/coupons",
+        headers=sb_headers(),
+        params={"select": "*", "order": "created_at.desc"},
+        timeout=20,
+    )
+    r.raise_for_status()
+    return [normalise_kupon(k) for k in r.json()]
+
+def jana_kupon(nilai, unit, tarikh_luput):
+    aksara = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    for _ in range(10):
+        kod = "TAMU-" + "".join(py_secrets.choice(aksara) for _ in range(6))
+        r = requests.post(
+            f"{SUPABASE_URL}/rest/v1/coupons",
+            headers=sb_headers({"Prefer": "return=representation"}),
+            json={
+                "kod": kod,
+                "nilai_per_malam": nilai,
+                "unit": unit,
+                "tarikh_luput": tarikh_luput.isoformat() if tarikh_luput else None,
+            },
+            timeout=20,
+        )
+        if r.status_code == 201:
+            return normalise_kupon(r.json()[0])
+        if r.status_code != 409:
+            r.raise_for_status()
+    raise RuntimeError("Tidak dapat jana kod kupon unik.")
+
+def tuntut_kupon(kod, unit):
+    r = requests.patch(
+        f"{SUPABASE_URL}/rest/v1/coupons",
+        headers=sb_headers({"Prefer": "return=representation"}),
+        params={
+            "kod": f"eq.{kod}",
+            "digunakan": "eq.false",
+            "unit": f'in.("Semua Unit","{unit}")',
+            "or": f"(tarikh_luput.is.null,tarikh_luput.gte.{hari_ini().isoformat()})",
+        },
+        json={
+            "digunakan": True,
+            "digunakan_pada": datetime.now(timezone.utc).isoformat(),
+        },
+        timeout=20,
+    )
+    r.raise_for_status()
+    data = r.json()
+    return normalise_kupon(data[0]) if data else None
+
+def lepaskan_kupon(kod):
+    requests.patch(
+        f"{SUPABASE_URL}/rest/v1/coupons",
+        headers=sb_headers(),
+        params={"kod": f"eq.{kod}"},
+        json={"digunakan": False, "booking_id": None, "digunakan_pada": None},
+        timeout=20,
+    )
+
+def tanda_kupon_booking(kod, booking_id):
+    requests.patch(
+        f"{SUPABASE_URL}/rest/v1/coupons",
+        headers=sb_headers(),
+        params={"kod": f"eq.{kod}"},
+        json={"booking_id": booking_id},
+        timeout=20,
+    )
+
+def padam_kupon(kupon_id):
+    r = requests.delete(
+        f"{SUPABASE_URL}/rest/v1/coupons",
+        headers=sb_headers(),
+        params={"id": f"eq.{kupon_id}", "digunakan": "eq.false"},
+        timeout=20,
+    )
+    r.raise_for_status()
 
 def upload_resit(path, data, content_type):
     r = requests.post(
@@ -357,6 +471,13 @@ def papar_kalendar(unit, senarai_booking, key_prefix):
     st.markdown("".join(html), unsafe_allow_html=True)
 
 def teks_salinan(b):
+    baris_diskaun = ""
+    if b.get("diskaun"):
+        baris_diskaun = (
+            f'Harga asal: RM{b["harga_asal"]:,.0f}\n'
+            f'Kupon: {b.get("kupon_kod") or "-"}\n'
+            f'Diskaun: -RM{b["diskaun"]:,.0f}\n'
+        )
     return (
         "SALINAN TEMPAHAN TAMU HOMESTAY BALIK PULAU\n"
         "----------------------------------------\n"
@@ -369,6 +490,7 @@ def teks_salinan(b):
         f'Check-in: {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM\n'
         f'Check-out: {b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM\n'
         f'Tempoh: {b["malam"]} malam\n'
+        + baris_diskaun +
         f'Total: RM{b["jumlah"]:,.0f}\n'
         f'Deposit 50%: RM{b["deposit"]:,.0f}\n'
         f'Baki: RM{b["baki"]:,.0f}\n'
@@ -413,7 +535,44 @@ with tab_tempah:
     checkout = col2.date_input("Check-out", min_value=checkin + timedelta(days=1), value=checkin + timedelta(days=1))
 
     malam = (checkout - checkin).days
-    jumlah = malam * info["harga"]
+    harga_asal = malam * info["harga"]
+
+    st.subheader("🎟️ Kupon Diskaun")
+    kc1, kc2 = st.columns([2, 1])
+    kod_kupon_input = kc1.text_input("Kod kupon (jika ada)", placeholder="Contoh TAMU-7K4P9X")
+    kc2.write("")
+    kc2.write("")
+    if kc2.button("Semak Kupon", use_container_width=True):
+        kod_bersih = kod_kupon_input.strip().upper()
+        if not kod_bersih:
+            st.session_state.kupon_disahkan = None
+            st.warning("Sila masukkan kod kupon dahulu.")
+        else:
+            try:
+                kupon, ralat = semak_kupon(kod_bersih, unit)
+                if ralat:
+                    st.session_state.kupon_disahkan = None
+                    st.error(ralat)
+                else:
+                    st.session_state.kupon_disahkan = kupon
+            except Exception:
+                st.session_state.kupon_disahkan = None
+                st.error("Tidak dapat semak kupon buat masa ini. Sila cuba lagi.")
+
+    kupon_sah = st.session_state.kupon_disahkan
+    if kupon_sah and kupon_sah["unit"] not in ("Semua Unit", unit):
+        st.warning(f'Kupon {kupon_sah["kod"]} hanya untuk {kupon_sah["unit"]}, jadi diskaun tidak dipakai untuk unit ini.')
+        kupon_sah = None
+
+    diskaun = 0
+    if kupon_sah:
+        diskaun = min(harga_asal, kupon_sah["nilai_per_malam"] * malam)
+        st.success(f'✅ Kupon {kupon_sah["kod"]} diterima: diskaun RM{kupon_sah["nilai_per_malam"]:,.0f} x {malam} malam = RM{diskaun:,.0f}.')
+        if st.button("Buang Kupon"):
+            st.session_state.kupon_disahkan = None
+            st.rerun()
+
+    jumlah = harga_asal - diskaun
     deposit = jumlah * 0.5
     baki = jumlah - deposit
 
@@ -422,6 +581,9 @@ with tab_tempah:
     st.write(f"Check-in: **{checkin.strftime('%d/%m/%Y')} jam 2:00 PM**")
     st.write(f"Check-out: **{checkout.strftime('%d/%m/%Y')} jam 12:00 PM**")
     st.write(f"Tempoh: **{malam} malam**")
+    if diskaun:
+        st.write(f'Harga asal: **RM{harga_asal:,.0f}**')
+        st.write(f'Diskaun kupon {kupon_sah["kod"]}: **-RM{diskaun:,.0f}**')
 
     m1, m2, m3 = st.columns(3)
     m1.metric("Total", f"RM{jumlah:,.0f}")
@@ -451,6 +613,8 @@ with tab_tempah:
         f"Check-out: {checkout.strftime('%d/%m/%Y')}\n"
         f"Total: RM{jumlah:,.0f}, Deposit 50%: RM{deposit:,.0f}"
     )
+    if diskaun:
+        mesej_admin += f'\nKupon: {kupon_sah["kod"]} (diskaun RM{diskaun:,.0f})'
     st.write("Sebarang pertanyaan, WhatsApp admin:")
     col_admin1, col_admin2 = st.columns(2)
     col_admin1.markdown(
@@ -498,27 +662,57 @@ with tab_tempah:
                 st.error("Sila upload resit pembayaran.")
             elif not setuju:
                 st.error("Sila tanda kotak persetujuan dahulu.")
+            elif kod_kupon_input.strip() and not kupon_sah:
+                st.error("Kod kupon belum disahkan. Sila tekan Semak Kupon dahulu, atau kosongkan kotak kupon.")
             elif tarikh_bertindih(unit, checkin, checkout):
                 st.error("Maaf, tarikh ini baru sahaja ditempah. Sila pilih tarikh lain.")
             else:
-                try:
-                    with st.spinner("Sedang simpan tempahan..."):
-                        booking_baru = simpan_booking({
-                            "unit": unit, "nama": nama.strip(),
-                            "telefon": telefon_bersih, "tetamu": int(tetamu),
-                            "checkin": checkin, "checkout": checkout, "malam": malam,
-                            "jumlah": jumlah, "deposit": deposit, "baki": baki,
-                            "jenis": jenis,
-                        }, bukti)
-                    st.session_state.last_booking = booking_baru
-                    st.rerun()
-                except Exception as e:
-                    st.error("Tempahan gagal disimpan. Sila WhatsApp admin.")
-                    st.caption(str(e))
+                kupon_dituntut = None
+                kupon_gagal = False
+                if kupon_sah:
+                    try:
+                        kupon_dituntut = tuntut_kupon(kupon_sah["kod"], unit)
+                    except Exception:
+                        kupon_dituntut = None
+                    if not kupon_dituntut:
+                        kupon_gagal = True
+                        st.session_state.kupon_disahkan = None
+                        st.error("Maaf, kupon ini baru sahaja digunakan atau telah luput. Sila semak semula jumlah bayaran.")
+                if not kupon_gagal:
+                    try:
+                        with st.spinner("Sedang simpan tempahan..."):
+                            booking_baru = simpan_booking({
+                                "unit": unit, "nama": nama.strip(),
+                                "telefon": telefon_bersih, "tetamu": int(tetamu),
+                                "checkin": checkin, "checkout": checkout, "malam": malam,
+                                "harga_asal": harga_asal, "diskaun": diskaun,
+                                "kupon_kod": kupon_sah["kod"] if kupon_sah else None,
+                                "jumlah": jumlah, "deposit": deposit, "baki": baki,
+                                "jenis": jenis,
+                            }, bukti)
+                        if kupon_dituntut:
+                            tanda_kupon_booking(kupon_dituntut["kod"], booking_baru["id"])
+                        st.session_state.kupon_disahkan = None
+                        st.session_state.last_booking = booking_baru
+                        st.rerun()
+                    except Exception as e:
+                        if kupon_dituntut:
+                            try:
+                                lepaskan_kupon(kupon_dituntut["kod"])
+                            except Exception:
+                                pass
+                        st.error("Tempahan gagal disimpan. Sila WhatsApp admin.")
+                        st.caption(str(e))
 
     if st.session_state.last_booking:
         b = st.session_state.last_booking
         salinan = teks_salinan(b)
+        baris_diskaun_html = ""
+        if b.get("diskaun"):
+            baris_diskaun_html = (
+                f'<b>Harga asal:</b> RM{b["harga_asal"]:,.0f} &nbsp;•&nbsp; '
+                f'<b>Diskaun kupon {b.get("kupon_kod") or ""}:</b> -RM{b["diskaun"]:,.0f}<br>'
+            )
         st.success("Tempahan diterima dan telah disimpan. Terima kasih.")
         st.markdown(f"""
         <div class="receipt-card">
@@ -529,6 +723,7 @@ with tab_tempah:
           <b>Unit:</b> {b["unit"]}<br>
           <b>Check-in:</b> {b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM<br>
           <b>Check-out:</b> {b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM<br>
+          {baris_diskaun_html}
           <b>Total:</b> RM{b["jumlah"]:,.0f} &nbsp;•&nbsp; <b>Deposit:</b> RM{b["deposit"]:,.0f} &nbsp;•&nbsp; <b>Baki:</b> RM{b["baki"]:,.0f}<br>
           <b>Status:</b> {b["status"]}</p>
         </div>
@@ -575,6 +770,9 @@ with tab_status:
         st.write(f'Nama: **{b["nama"]}**')
         st.write(f'Check-in: **{b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM**')
         st.write(f'Check-out: **{b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM**')
+        if b.get("diskaun"):
+            st.write(f'Harga asal: **RM{b["harga_asal"]:,.0f}**')
+            st.write(f'Diskaun kupon {b.get("kupon_kod") or ""}: **-RM{b["diskaun"]:,.0f}**')
         st.write(f'Total: **RM{b["jumlah"]:,.0f}**')
         st.write(f'Deposit 50%: **RM{b["deposit"]:,.0f}**')
         st.write(f'Baki: **RM{b["baki"]:,.0f}**')
@@ -700,11 +898,12 @@ with tab_admin:
             output = io.StringIO()
             writer = csv.writer(output)
             writer.writerow(["Kod", "Nama", "Telefon", "Unit", "Check-in", "Check-out",
-                             "Malam", "Total", "Deposit", "Baki", "Jenis", "Status", "Tempahan Dibuat"])
+                             "Malam", "Harga Asal", "Diskaun", "Kupon", "Total", "Deposit", "Baki", "Jenis", "Status", "Tempahan Dibuat"])
             for b in report:
                 writer.writerow([b["kod"], b["nama"], b["telefon"], b["unit"],
                                  b["checkin"].isoformat(), b["checkout"].isoformat(),
-                                 b["malam"], b["jumlah"], b["deposit"], b["baki"],
+                                 b["malam"], b["harga_asal"], b["diskaun"], b.get("kupon_kod") or "",
+                                 b["jumlah"], b["deposit"], b["baki"],
                                  b["jenis"], b["status"], masa_tempahan(b)])
             st.download_button(
                 "⬇️ Download Report CSV",
@@ -713,6 +912,67 @@ with tab_admin:
                 mime="text/csv",
                 use_container_width=True,
             )
+
+        st.divider()
+        st.subheader("🎟️ Kupon Diskaun")
+        with st.form("borang_kupon"):
+            nilai_kupon = st.number_input("Diskaun per malam (RM)", min_value=1, max_value=500, value=30, step=5)
+            unit_kupon = st.selectbox("Kupon untuk unit", ["Semua Unit"] + list(UNITS.keys()))
+            ada_luput = st.checkbox("Kupon ini ada tarikh luput")
+            tarikh_luput_kupon = st.date_input("Tarikh luput (abaikan jika kotak atas tidak ditanda)", min_value=hari_ini())
+            jana = st.form_submit_button("Jana Kupon")
+        if jana:
+            try:
+                st.session_state.kupon_baru = jana_kupon(
+                    nilai_kupon, unit_kupon,
+                    tarikh_luput_kupon if ada_luput else None,
+                )
+                st.rerun()
+            except Exception as e:
+                st.error("Kupon gagal dijana.")
+                st.caption(str(e))
+
+        if st.session_state.kupon_baru:
+            k = st.session_state.kupon_baru
+            luput_teks = k["tarikh_luput"].strftime("%d/%m/%Y") if k.get("tarikh_luput") else "tiada tarikh luput"
+            st.success(f'Kupon dijana: diskaun RM{k["nilai_per_malam"]:,.0f} per malam, {k["unit"]}, {luput_teks}.')
+            st.caption("Tekan ikon copy untuk copy kod kupon:")
+            st.code(k["kod"], language=None)
+            st.caption("Ayat siap untuk hantar pada bakal penyewa, tekan ikon copy:")
+            st.code(
+                f'Assalamualaikum, ini kod kupon diskaun RM{k["nilai_per_malam"]:,.0f} per malam untuk {k["unit"]}: {k["kod"]}\n'
+                "Masukkan kod ini dalam kotak Kupon Diskaun masa buat tempahan, lepas tu tekan Semak Kupon. "
+                "Kod ini boleh guna sekali sahaja. Terima kasih.",
+                language=None,
+            )
+
+        try:
+            senarai_kupon = semua_kupon()
+        except Exception:
+            senarai_kupon = []
+            st.warning("Senarai kupon tidak dapat dimuatkan.")
+        if senarai_kupon:
+            st.write("**Senarai kupon:**")
+            for k in senarai_kupon:
+                unit_pendek = k["unit"].replace("Tamu Homestay Balik Pulau", "Unit")
+                luput_teks = k["tarikh_luput"].strftime("%d/%m/%Y") if k.get("tarikh_luput") else "Tiada luput"
+                if k["digunakan"]:
+                    status_kupon = f'❌ Dah guna (booking id {k.get("booking_id") or "-"})'
+                elif k.get("tarikh_luput") and k["tarikh_luput"] < hari_ini():
+                    status_kupon = "⌛ Dah luput"
+                else:
+                    status_kupon = "✅ Belum guna"
+                kc1, kc2 = st.columns([3, 1])
+                kc1.write(f'**{k["kod"]}** • RM{k["nilai_per_malam"]:,.0f}/malam • {unit_pendek} • Luput: {luput_teks} • {status_kupon}')
+                if not k["digunakan"]:
+                    if kc2.button("Padam", key=f'padam_kupon_{k["id"]}'):
+                        try:
+                            padam_kupon(k["id"])
+                            if st.session_state.kupon_baru and st.session_state.kupon_baru["id"] == k["id"]:
+                                st.session_state.kupon_baru = None
+                            st.rerun()
+                        except Exception:
+                            st.error("Kupon tidak dapat dipadam.")
 
         st.divider()
         st.subheader("Senarai Tempahan")
@@ -801,6 +1061,9 @@ with tab_admin:
                     st.write(f'Bilangan tetamu: **{b["tetamu"]} orang**')
                     st.write(f'Check-in: **{b["checkin"].strftime("%d/%m/%Y")} jam 2:00 PM**')
                     st.write(f'Check-out: **{b["checkout"].strftime("%d/%m/%Y")} jam 12:00 PM**')
+                    if b.get("diskaun"):
+                        st.write(f'Harga asal: **RM{b["harga_asal"]:,.0f}**')
+                        st.write(f'Diskaun kupon {b.get("kupon_kod") or ""}: **-RM{b["diskaun"]:,.0f}**')
                     st.write(f'Total: **RM{b["jumlah"]:,.0f}**')
                     st.write(f'Deposit 50%: **RM{b["deposit"]:,.0f}**')
                     st.write(f'Baki: **RM{b["baki"]:,.0f}**')
